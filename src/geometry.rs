@@ -227,10 +227,10 @@ impl Rectangle {
     /// assert!(a.intersects(&b));
     /// ```
     pub fn intersects(&self, other: &Rectangle) -> bool {
-        let res = !(other.x > self.x + self.width
-            || other.x + other.width < self.x
-            || other.y > self.y + self.height
-            || other.y + other.height < self.y);
+        let res = other.x <= self.x + self.width
+            && other.x + other.width >= self.x
+            && other.y <= self.y + self.height
+            && other.y + other.height >= self.y;
         debug!(
             "Rectangle::intersects(): self: (x: {}, y: {}, w: {}, h: {}), other: (x: {}, y: {}, w: {}, h: {}), result: {}",
             self.x,
@@ -527,12 +527,12 @@ impl Cube {
     /// assert!(a.intersects(&b));
     /// ```
     pub fn intersects(&self, other: &Cube) -> bool {
-        let res = !(other.x > self.x + self.width
-            || other.x + other.width < self.x
-            || other.y > self.y + self.height
-            || other.y + other.height < self.y
-            || other.z > self.z + self.depth
-            || other.z + other.depth < self.z);
+        let res = other.x <= self.x + self.width
+            && other.x + other.width >= self.x
+            && other.y <= self.y + self.height
+            && other.y + other.height >= self.y
+            && other.z <= self.z + self.depth
+            && other.z + other.depth >= self.z;
         debug!(
             "Cube::intersects(): self: (x: {}, y: {}, z: {}, w: {}, h: {}, d: {}), other: (x: {}, y: {}, z: {}, w: {}, h: {}, d: {}), result: {}",
             self.x,
@@ -934,11 +934,15 @@ impl<T> HasMinDistance<Point2D<T>> for Rectangle {
 
 impl<T> BoundingVolumeFromPoint<Point2D<T>> for Rectangle {
     fn from_point_radius(query: &Point2D<T>, radius: f64) -> Self {
+        let x_lo = query.x - radius;
+        let x_hi = query.x + radius;
+        let y_lo = query.y - radius;
+        let y_hi = query.y + radius;
         Rectangle {
-            x: query.x - radius,
-            y: query.y - radius,
-            width: 2.0 * radius,
-            height: 2.0 * radius,
+            x: x_lo,
+            y: y_lo,
+            width: span(x_lo, x_hi),
+            height: span(y_lo, y_hi),
         }
     }
 }
@@ -958,13 +962,19 @@ impl<T> HasMinDistance<Point3D<T>> for Cube {
 
 impl<T> BoundingVolumeFromPoint<Point3D<T>> for Cube {
     fn from_point_radius(query: &Point3D<T>, radius: f64) -> Self {
+        let x_lo = query.x - radius;
+        let x_hi = query.x + radius;
+        let y_lo = query.y - radius;
+        let y_hi = query.y + radius;
+        let z_lo = query.z - radius;
+        let z_hi = query.z + radius;
         Cube {
-            x: query.x - radius,
-            y: query.y - radius,
-            z: query.z - radius,
-            width: 2.0 * radius,
-            height: 2.0 * radius,
-            depth: 2.0 * radius,
+            x: x_lo,
+            y: y_lo,
+            z: z_lo,
+            width: span(x_lo, x_hi),
+            height: span(y_lo, y_hi),
+            depth: span(z_lo, z_hi),
         }
     }
 }
@@ -1369,5 +1379,109 @@ mod tests {
         let volume = OnlyMinDistance(7.0);
         assert_eq!(volume.min_distance(&3.0), 4.0);
         assert_eq!(volume.min_distance_sq(&3.0), 16.0);
+    }
+
+    #[test]
+    fn test_from_point_radius_covers_rounding_boundary() {
+        let radius = 1.0 + 3.0 * f64::EPSILON;
+
+        let q2 = Point2D::new(-1.0, -1.0, None::<()>);
+        let rect = Rectangle::from_point_radius(&q2, radius);
+        let p2_x = Point2D::new(2.5 * f64::EPSILON, -1.0, None::<()>);
+        let p2_y = Point2D::new(-1.0, 2.5 * f64::EPSILON, None::<()>);
+        assert!(EuclideanDistance::distance_sq(&q2, &p2_x) < radius * radius);
+        assert!(EuclideanDistance::distance_sq(&q2, &p2_y) < radius * radius);
+        assert!(rect.x + rect.width >= q2.x + radius);
+        assert!(rect.y + rect.height >= q2.y + radius);
+        assert!(rect.contains(&p2_x));
+        assert!(rect.contains(&p2_y));
+
+        let q3 = Point3D::new(-1.0, -1.0, -1.0, None::<()>);
+        let cube = Cube::from_point_radius(&q3, radius);
+        let p3_x = Point3D::new(2.5 * f64::EPSILON, -1.0, -1.0, None::<()>);
+        let p3_y = Point3D::new(-1.0, 2.5 * f64::EPSILON, -1.0, None::<()>);
+        let p3_z = Point3D::new(-1.0, -1.0, 2.5 * f64::EPSILON, None::<()>);
+        assert!(EuclideanDistance::distance_sq(&q3, &p3_x) < radius * radius);
+        assert!(EuclideanDistance::distance_sq(&q3, &p3_y) < radius * radius);
+        assert!(EuclideanDistance::distance_sq(&q3, &p3_z) < radius * radius);
+        assert!(cube.x + cube.width >= q3.x + radius);
+        assert!(cube.y + cube.height >= q3.y + radius);
+        assert!(cube.z + cube.depth >= q3.z + radius);
+        assert!(cube.contains(&p3_x));
+        assert!(cube.contains(&p3_y));
+        assert!(cube.contains(&p3_z));
+    }
+
+    #[test]
+    fn test_intersects_nan_is_false() {
+        let finite_rect = Rectangle {
+            x: 0.0,
+            y: 0.0,
+            width: 10.0,
+            height: 10.0,
+        };
+        let nan_rects = [
+            Rectangle {
+                x: f64::NAN,
+                ..finite_rect
+            },
+            Rectangle {
+                y: f64::NAN,
+                ..finite_rect
+            },
+            Rectangle {
+                width: f64::NAN,
+                ..finite_rect
+            },
+            Rectangle {
+                height: f64::NAN,
+                ..finite_rect
+            },
+        ];
+        for nan_rect in &nan_rects {
+            assert!(!finite_rect.intersects(nan_rect));
+            assert!(!nan_rect.intersects(&finite_rect));
+            assert!(!nan_rect.intersects(nan_rect));
+        }
+
+        let finite_cube = Cube {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+            width: 10.0,
+            height: 10.0,
+            depth: 10.0,
+        };
+        let nan_cubes = [
+            Cube {
+                x: f64::NAN,
+                ..finite_cube
+            },
+            Cube {
+                y: f64::NAN,
+                ..finite_cube
+            },
+            Cube {
+                z: f64::NAN,
+                ..finite_cube
+            },
+            Cube {
+                width: f64::NAN,
+                ..finite_cube
+            },
+            Cube {
+                height: f64::NAN,
+                ..finite_cube
+            },
+            Cube {
+                depth: f64::NAN,
+                ..finite_cube
+            },
+        ];
+        for nan_cube in &nan_cubes {
+            assert!(!finite_cube.intersects(nan_cube));
+            assert!(!nan_cube.intersects(&finite_cube));
+            assert!(!nan_cube.intersects(nan_cube));
+        }
     }
 }

@@ -1,4 +1,5 @@
-use crate::geometry::BoundingVolume;
+use crate::geometry::{BoundingVolume, DistanceMetric, HasMinDistance};
+use ordered_float::OrderedFloat;
 use std::cmp::Ordering;
 
 /// Abstraction over an entry in a spatial tree (R-tree family).
@@ -79,6 +80,36 @@ pub fn search_node<'a, N>(
             result.push(obj);
         } else if let Some(child) = entry.child() {
             search_node(child, query, result);
+        }
+    }
+}
+
+/// Generic radius search on a node, pruning directly against `HasMinDistance::min_distance_sq`.
+///
+/// Pruning by minimum distance instead of intersecting a derived query box avoids losing boundary
+/// points to box rounding and keeps infinite radii working without `NaN` extents. Dispatch is on
+/// the entry kind rather than `NodeAccess::is_leaf`, matching `search_node`.
+pub fn search_node_radius<'a, N, M>(
+    node: &'a N,
+    query: &<N::Entry as EntryAccess>::Obj,
+    radius_sq: f64,
+    result: &mut Vec<&'a <N::Entry as EntryAccess>::Obj>,
+) where
+    N: NodeAccess,
+    N::Entry: EntryAccess<Node = N>,
+    <N::Entry as EntryAccess>::BV: HasMinDistance<<N::Entry as EntryAccess>::Obj>,
+    M: DistanceMetric<<N::Entry as EntryAccess>::Obj>,
+{
+    for entry in node.entries() {
+        if entry.mbr().min_distance_sq(query) > radius_sq {
+            continue;
+        }
+        if let Some(obj) = entry.as_leaf_obj() {
+            if M::distance_sq(query, obj) <= radius_sq {
+                result.push(obj);
+            }
+        } else if let Some(child) = entry.child() {
+            search_node_radius::<N, M>(child, query, radius_sq, result);
         }
     }
 }
@@ -176,16 +207,13 @@ pub struct KnnCandidate<'a, E: EntryAccess> {
 
 impl<E: EntryAccess> PartialEq for KnnCandidate<'_, E> {
     fn eq(&self, other: &Self) -> bool {
-        self.dist.eq(&other.dist)
+        OrderedFloat(self.dist) == OrderedFloat(other.dist)
     }
 }
 impl<E: EntryAccess> Eq for KnnCandidate<'_, E> {}
 impl<E: EntryAccess> Ord for KnnCandidate<'_, E> {
     fn cmp(&self, other: &Self) -> Ordering {
-        other
-            .dist
-            .partial_cmp(&self.dist)
-            .unwrap_or(Ordering::Equal)
+        OrderedFloat(other.dist).cmp(&OrderedFloat(self.dist))
     }
 }
 impl<E: EntryAccess> PartialOrd for KnnCandidate<'_, E> {
@@ -687,5 +715,38 @@ mod tests {
             }],
         };
         assert_structure(&tree, 4, None, "empty entry");
+    }
+
+    #[test]
+    fn test_knn_candidate_total_order_with_nan() {
+        let e = obj_entry(1);
+        let c_nan = KnnCandidate {
+            dist: f64::NAN,
+            entry: &e,
+        };
+        let c_neg_nan = KnnCandidate {
+            dist: -f64::NAN,
+            entry: &e,
+        };
+        let c_zero = KnnCandidate {
+            dist: 0.0,
+            entry: &e,
+        };
+        let c_one = KnnCandidate {
+            dist: 1.0,
+            entry: &e,
+        };
+        let c_inf = KnnCandidate {
+            dist: f64::INFINITY,
+            entry: &e,
+        };
+
+        assert_eq!(c_nan, c_nan);
+        assert_eq!(c_nan.cmp(&c_nan), Ordering::Equal);
+        // Min-heap order: finite distances pop before infinity, and infinity before NaN.
+        assert!(c_zero > c_one);
+        assert!(c_one > c_inf);
+        assert!(c_inf > c_nan);
+        assert!(c_inf > c_neg_nan);
     }
 }
