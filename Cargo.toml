@@ -1,7 +1,7 @@
 [workspace]
 members = [".", "pyspart"]
 default-members = ["."]
-resolver = "2"
+resolver = "3"
 
 [workspace.package]
 version = "0.6.3"
@@ -39,7 +39,7 @@ criterion = { version = "=0.7.0", features = ["html_reports"] }
 anyhow = "1.0.86"
 bincode = "=1.3.3"
 spart = { path = ".", features = ["serde"] }
-proptest = "1.5.0"
+proptest = "=1.11.0" # Max version supported by Rust 1.85
 
 [features]
 default = []
