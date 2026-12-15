@@ -67,11 +67,17 @@ impl<T> KnnHeap<T> {
         }
     }
 
+    /// Whether the heap already holds `k` items.
+    pub(crate) fn is_full(&self) -> bool {
+        self.heap.len() >= self.k
+    }
+
     /// The distance a candidate must beat to be kept.
     ///
-    /// `f64::INFINITY` while the heap still has room, so callers prune nothing until they have `k`
-    /// items. `f64::NEG_INFINITY` when `k` is zero, so callers prune everything: nothing can be
-    /// nearer than negative infinity, and a search for zero neighbors must not walk the tree.
+    /// `f64::INFINITY` while the heap still has room or while a `NaN` distance sits at the top, so
+    /// callers prune nothing until they have `k` non-`NaN` items. `f64::NEG_INFINITY` when `k` is
+    /// zero, so callers prune everything: nothing can be nearer than negative infinity, and a
+    /// search for zero neighbors must not walk the tree.
     pub(crate) fn worst(&self) -> f64 {
         if self.k == 0 {
             return f64::NEG_INFINITY;
@@ -79,9 +85,10 @@ impl<T> KnnHeap<T> {
         if self.heap.len() < self.k {
             return f64::INFINITY;
         }
-        self.heap
-            .peek()
-            .map_or(f64::INFINITY, |candidate| candidate.distance.into_inner())
+        self.heap.peek().map_or(f64::INFINITY, |candidate| {
+            let d = candidate.distance.into_inner();
+            if d.is_nan() { f64::INFINITY } else { d }
+        })
     }
 
     /// Keeps `item` if it is nearer than the current worst, evicting that worst to make room.
@@ -89,15 +96,18 @@ impl<T> KnnHeap<T> {
         if self.k == 0 {
             return;
         }
+        let distance = OrderedFloat(distance);
         if self.heap.len() == self.k {
-            if distance >= self.worst() {
-                return;
+            if let Some(worst) = self.heap.peek() {
+                if distance >= worst.distance {
+                    return;
+                }
             }
             self.heap.pop();
         }
         self.seq += 1;
         self.heap.push(Candidate {
-            distance: OrderedFloat(distance),
+            distance,
             seq: self.seq,
             item,
         });
@@ -173,5 +183,27 @@ mod tests {
         heap.offer(3.0, "first");
         heap.offer(3.0, "second");
         assert_eq!(heap.into_sorted_vec(), vec!["first"]);
+    }
+
+    #[test]
+    fn test_nan_distance_does_not_evict_valid_neighbor() {
+        let mut heap = KnnHeap::new(2);
+        heap.offer(0.0, "exact");
+        heap.offer(1.0, "near");
+        heap.offer(f64::NAN, "nan");
+        assert_eq!(heap.worst(), 1.0);
+        assert_eq!(heap.into_sorted_vec(), vec!["exact", "near"]);
+    }
+
+    #[test]
+    fn test_finite_neighbor_evicts_nan_and_worst_does_not_prune() {
+        let mut heap = KnnHeap::new(2);
+        heap.offer(f64::NAN, "nan");
+        heap.offer(4.0, "a");
+        // While a NaN sits at the top of a full heap, callers must not prune finite subtrees.
+        assert_eq!(heap.worst(), f64::INFINITY);
+        heap.offer(9.0, "b");
+        assert_eq!(heap.worst(), 9.0);
+        assert_eq!(heap.into_sorted_vec(), vec!["a", "b"]);
     }
 }

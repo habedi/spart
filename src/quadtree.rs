@@ -394,7 +394,7 @@ impl<T: Clone + PartialEq + std::fmt::Debug> Quadtree<T> {
         center: &Point2D<T>,
         radius: f64,
     ) -> Vec<&'a Point2D<T>> {
-        if radius < 0.0 {
+        if radius.is_nan() || radius < 0.0 {
             return Vec::new();
         }
         let mut found = Vec::new();
@@ -725,5 +725,9 @@ mod tests {
 
         let results = tree.range_search::<EuclideanDistance>(&target, -1.0);
         assert!(results.is_empty());
+        assert!(
+            tree.range_search::<EuclideanDistance>(&target, f64::NAN)
+                .is_empty()
+        );
     }
 }

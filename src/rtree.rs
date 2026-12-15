@@ -38,7 +38,7 @@ use crate::knn::KnnHeap;
 use crate::rtree_common::{
     KnnCandidate, compute_group_mbr as common_compute_group_mbr,
     delete_entry as common_delete_entry, node_height as common_node_height,
-    search_node as common_search_node,
+    search_node as common_search_node, search_node_radius as common_search_node_radius,
 };
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
@@ -779,8 +779,6 @@ where
 {
     /// Performs a range search on the R‑tree using a query object and radius.
     ///
-    /// The query object is wrapped into a bounding volume using `from_point_radius`.
-    ///
     /// # Arguments
     ///
     /// * `query` - The query object.
@@ -796,15 +794,17 @@ where
     /// that are not compatible with Euclidean distance may lead to incorrect results or reduced
     /// performance.
     pub fn range_search<M: DistanceMetric<T>>(&self, query: &T, radius: f64) -> Vec<&T> {
-        if radius < 0.0 {
+        if radius.is_nan() || radius < 0.0 {
             return Vec::new();
         }
-        let query_volume = T::Volume::from_point_radius(query, radius);
-        let candidates = self.range_search_bbox(&query_volume);
-        candidates
-            .into_iter()
-            .filter(|object| M::distance_sq(query, object) <= radius * radius)
-            .collect()
+        let mut result = Vec::new();
+        common_search_node_radius::<RTreeNode<T>, M>(
+            &self.root,
+            query,
+            radius * radius,
+            &mut result,
+        );
+        result
     }
 }
 
@@ -1044,5 +1044,63 @@ mod tests {
 
         let results = tree.range_search::<EuclideanDistance>(&target, -1.0);
         assert!(results.is_empty());
+    }
+
+    #[test]
+    fn test_range_search_covers_from_point_radius_rounding_and_infinity() {
+        let radius = 1.0 + 3.0 * f64::EPSILON;
+
+        let mut tree2: RTree<Point2D<&str>> = RTree::new(4).unwrap();
+        let query2 = Point2D::new(-1.0, 0.0, None::<&str>);
+        let covered2 = Point2D::new(2.5 * f64::EPSILON, 0.0, Some("covered"));
+        tree2.insert(covered2.clone());
+        let found2 = tree2.range_search::<EuclideanDistance>(&query2, radius);
+        assert_eq!(found2, vec![&covered2]);
+        let found_inf2 = tree2.range_search::<EuclideanDistance>(&query2, f64::INFINITY);
+        assert_eq!(found_inf2, vec![&covered2]);
+        assert!(
+            tree2
+                .range_search::<EuclideanDistance>(&query2, f64::NAN)
+                .is_empty()
+        );
+
+        let mut tree3: RTree<Point3D<&str>> = RTree::new(4).unwrap();
+        let query3 = Point3D::new(-1.0, 0.0, 0.0, None::<&str>);
+        let covered3 = Point3D::new(2.5 * f64::EPSILON, 0.0, 0.0, Some("covered"));
+        tree3.insert(covered3.clone());
+        let found3 = tree3.range_search::<EuclideanDistance>(&query3, radius);
+        assert_eq!(found3, vec![&covered3]);
+        let found_inf3 = tree3.range_search::<EuclideanDistance>(&query3, f64::INFINITY);
+        assert_eq!(found_inf3, vec![&covered3]);
+        assert!(
+            tree3
+                .range_search::<EuclideanDistance>(&query3, f64::NAN)
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn test_nan_query_box_and_nan_point_do_not_match() {
+        let mut tree: RTree<Point2D<&str>> = RTree::new(4).unwrap();
+        let finite = Point2D::new(1.0, 1.0, Some("finite"));
+        let nan_pt = Point2D::new(f64::NAN, 1.0, Some("nan"));
+        tree.insert(finite.clone());
+        tree.insert(nan_pt);
+
+        let finite_box = crate::geometry::Rectangle {
+            x: 0.0,
+            y: 0.0,
+            width: 5.0,
+            height: 5.0,
+        };
+        assert_eq!(tree.range_search_bbox(&finite_box), vec![&finite]);
+
+        let nan_box = crate::geometry::Rectangle {
+            x: f64::NAN,
+            y: 0.0,
+            width: 5.0,
+            height: 5.0,
+        };
+        assert!(tree.range_search_bbox(&nan_box).is_empty());
     }
 }

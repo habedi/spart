@@ -107,7 +107,8 @@ where
         );
     }
 
-    // A radius of zero finds the item, and a negative radius finds nothing.
+    // A radius of zero finds the item, an infinite radius finds everything, and a negative or NaN
+    // radius finds nothing.
     assert!(
         index
             .range_search::<EuclideanDistance>(&items[0], 0.0)
@@ -115,11 +116,24 @@ where
             .any(|found| *found == &items[0]),
         "{name}: a zero radius should still match the query point"
     );
+    assert_eq!(
+        index
+            .range_search::<EuclideanDistance>(&items[0], f64::INFINITY)
+            .len(),
+        items.len(),
+        "{name}: an infinite radius should match every finite item"
+    );
     assert!(
         index
             .range_search::<EuclideanDistance>(&items[0], -1.0)
             .is_empty(),
         "{name}: a negative radius should match nothing"
+    );
+    assert!(
+        index
+            .range_search::<EuclideanDistance>(&items[0], f64::NAN)
+            .is_empty(),
+        "{name}: a NaN radius should match nothing"
     );
 
     // Deletion removes exactly one item and is reported honestly.
