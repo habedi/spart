@@ -1,12 +1,12 @@
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyType;
-use std::fs::File;
 
 use spart::geometry::{EuclideanDistance, Point3D};
 use spart::octree::Octree;
 
 use crate::geometry::PyCube;
+use crate::io::{TreeKind, load_tree, save_tree};
 use crate::point3d::PyPoint3D;
 use crate::types::PyData;
 
@@ -123,11 +123,14 @@ impl PyOctree {
     /// Whether an equal point is stored in the tree.
     ///
     /// Args:
-    ///     point (Point3D): The point to look for.
+    ///     point (object): The object to look for. Non-`Point3D` values return False.
     ///
     /// Returns:
     ///     bool: True when an equal point is stored.
-    fn __contains__(&self, point: PyPoint3D) -> bool {
+    fn __contains__(&self, point: &Bound<'_, PyAny>) -> bool {
+        let Ok(point) = point.extract::<PyPoint3D>() else {
+            return false;
+        };
         let p: Point3D<PyData> = point.into();
         self.tree.contains(&p)
     }
@@ -164,11 +167,14 @@ impl PyOctree {
     /// Args:
     ///     path (str): The path to the file.
     fn save(&self, path: &str) -> PyResult<()> {
-        let file = File::create(path)?;
-        bincode::serialize_into(file, &self.tree).map_err(|e| PyValueError::new_err(e.to_string()))
+        save_tree(&self.tree, TreeKind::Octree, path)
     }
 
     /// Loads a tree from a file.
+    ///
+    /// Warning:
+    ///     Point payloads are deserialized with Python's ``pickle`` module, which can execute
+    ///     arbitrary code. Only load files from trusted sources.
     ///
     /// Args:
     ///     path (str): The path to the file.
@@ -177,9 +183,7 @@ impl PyOctree {
     ///     The loaded tree.
     #[classmethod]
     fn load(_cls: &Bound<PyType>, path: &str) -> PyResult<Self> {
-        let file = File::open(path)?;
-        let tree =
-            bincode::deserialize_from(file).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let tree = load_tree(TreeKind::Octree, path)?;
         Ok(PyOctree { tree })
     }
 }

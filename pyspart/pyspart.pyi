@@ -4,7 +4,7 @@ Type stubs for PySpart - Python bindings for Spart Rust crate.
 This file provides type hints for IDEs and type checkers.
 """
 
-from typing import Any, List, Type, TypedDict, TypeVar
+from typing import Any, ClassVar, List, Type, TypedDict, TypeVar
 
 # Basic geometry dictionaries accepted by constructors
 class RectangleDict(TypedDict):
@@ -67,10 +67,7 @@ class Point2D:
         """Compare two points for equality (coordinates and data)."""
         ...
 
-    # Not hashable in runtime; keep signature to avoid misleading type checkers
-    def __hash__(self) -> int:
-        """Hash is not supported; raises at runtime."""
-        ...
+    __hash__: ClassVar[None] = None  # type: ignore[assignment]
 
 
 class Point3D:
@@ -102,10 +99,7 @@ class Point3D:
         """Compare two points for equality (coordinates and data)."""
         ...
 
-    # Not hashable in runtime; keep signature to avoid misleading type checkers
-    def __hash__(self) -> int:
-        """Hash is not supported; raises at runtime."""
-        ...
+    __hash__: ClassVar[None] = None  # type: ignore[assignment]
 
 
 _TQT = TypeVar("_TQT", bound="Quadtree")
@@ -182,7 +176,7 @@ class Quadtree:
         """Remove every point from the tree."""
         ...
 
-    def __contains__(self, point: Point2D) -> bool:
+    def __contains__(self, point: object) -> bool:
         """Whether an equal point is stored in the tree."""
         ...
 
@@ -200,7 +194,12 @@ class Quadtree:
 
     @classmethod
     def load(cls: Type[_TQT], path: str) -> _TQT:
-        """Load a quadtree from a file path."""
+        """Load a quadtree from a file path.
+
+        Warning:
+            Point payloads are deserialized with Python's pickle module, which
+            can execute arbitrary code. Only load files from trusted sources.
+        """
         ...
 
 
@@ -268,7 +267,7 @@ class Octree:
         """Remove every point from the tree."""
         ...
 
-    def __contains__(self, point: Point3D) -> bool:
+    def __contains__(self, point: object) -> bool:
         """Whether an equal point is stored in the tree."""
         ...
 
@@ -286,7 +285,12 @@ class Octree:
 
     @classmethod
     def load(cls: Type[_TOT], path: str) -> _TOT:
-        """Load an octree from a file path."""
+        """Load an octree from a file path.
+
+        Warning:
+            Point payloads are deserialized with Python's pickle module, which
+            can execute arbitrary code. Only load files from trusted sources.
+        """
         ...
 
 
@@ -305,7 +309,7 @@ class KdTree2D:
         ...
 
     def insert_bulk(self, points: List[Point2D]) -> None:
-        """Insert many points efficiently."""
+        """Insert many points efficiently; raises ValueError on invalid input."""
         ...
 
     def delete(self, point: Point2D) -> bool:
@@ -340,7 +344,7 @@ class KdTree2D:
         """Remove every point from the tree."""
         ...
 
-    def __contains__(self, point: Point2D) -> bool:
+    def __contains__(self, point: object) -> bool:
         """Whether an equal point is stored in the tree."""
         ...
 
@@ -358,7 +362,12 @@ class KdTree2D:
 
     @classmethod
     def load(cls: Type[_TK2], path: str) -> _TK2:
-        """Load a 2D k-d tree from a file path."""
+        """Load a 2D k-d tree from a file path.
+
+        Warning:
+            Point payloads are deserialized with Python's pickle module, which
+            can execute arbitrary code. Only load files from trusted sources.
+        """
         ...
 
 
@@ -377,7 +386,7 @@ class KdTree3D:
         ...
 
     def insert_bulk(self, points: List[Point3D]) -> None:
-        """Insert many points efficiently."""
+        """Insert many points efficiently; raises ValueError on invalid input."""
         ...
 
     def delete(self, point: Point3D) -> bool:
@@ -412,7 +421,7 @@ class KdTree3D:
         """Remove every point from the tree."""
         ...
 
-    def __contains__(self, point: Point3D) -> bool:
+    def __contains__(self, point: object) -> bool:
         """Whether an equal point is stored in the tree."""
         ...
 
@@ -430,7 +439,12 @@ class KdTree3D:
 
     @classmethod
     def load(cls: Type[_TK3], path: str) -> _TK3:
-        """Load a 3D k-d tree from a file path."""
+        """Load a 3D k-d tree from a file path.
+
+        Warning:
+            Point payloads are deserialized with Python's pickle module, which
+            can execute arbitrary code. Only load files from trusted sources.
+        """
         ...
 
 
@@ -488,7 +502,7 @@ class RTree2D:
         """Remove every point from the tree."""
         ...
 
-    def __contains__(self, point: Point2D) -> bool:
+    def __contains__(self, point: object) -> bool:
         """Whether an equal point is stored in the tree."""
         ...
 
@@ -506,7 +520,12 @@ class RTree2D:
 
     @classmethod
     def load(cls: Type[_TR2], path: str) -> _TR2:
-        """Load an R-tree from a file path."""
+        """Load an R-tree from a file path.
+
+        Warning:
+            Point payloads are deserialized with Python's pickle module, which
+            can execute arbitrary code. Only load files from trusted sources.
+        """
         ...
 
 
@@ -564,7 +583,7 @@ class RTree3D:
         """Remove every point from the tree."""
         ...
 
-    def __contains__(self, point: Point3D) -> bool:
+    def __contains__(self, point: object) -> bool:
         """Whether an equal point is stored in the tree."""
         ...
 
@@ -582,7 +601,12 @@ class RTree3D:
 
     @classmethod
     def load(cls: Type[_TR3], path: str) -> _TR3:
-        """Load an R-tree from a file path."""
+        """Load an R-tree from a file path.
+
+        Warning:
+            Point payloads are deserialized with Python's pickle module, which
+            can execute arbitrary code. Only load files from trusted sources.
+        """
         ...
 
 
@@ -640,7 +664,7 @@ class RStarTree2D:
         """Remove every point from the tree."""
         ...
 
-    def __contains__(self, point: Point2D) -> bool:
+    def __contains__(self, point: object) -> bool:
         """Whether an equal point is stored in the tree."""
         ...
 
@@ -658,7 +682,12 @@ class RStarTree2D:
 
     @classmethod
     def load(cls: Type[_TRS2], path: str) -> _TRS2:
-        """Load an R*-tree from a file path."""
+        """Load an R*-tree from a file path.
+
+        Warning:
+            Point payloads are deserialized with Python's pickle module, which
+            can execute arbitrary code. Only load files from trusted sources.
+        """
         ...
 
 
@@ -716,7 +745,7 @@ class RStarTree3D:
         """Remove every point from the tree."""
         ...
 
-    def __contains__(self, point: Point3D) -> bool:
+    def __contains__(self, point: object) -> bool:
         """Whether an equal point is stored in the tree."""
         ...
 
@@ -734,5 +763,10 @@ class RStarTree3D:
 
     @classmethod
     def load(cls: Type[_TRS3], path: str) -> _TRS3:
-        """Load an R*-tree from a file path."""
+        """Load an R*-tree from a file path.
+
+        Warning:
+            Point payloads are deserialized with Python's pickle module, which
+            can execute arbitrary code. Only load files from trusted sources.
+        """
         ...

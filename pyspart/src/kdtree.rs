@@ -1,12 +1,12 @@
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyType;
-use std::fs::File;
 
 use spart::geometry::{EuclideanDistance, Point2D, Point3D};
 use spart::kdtree::KdTree;
 
 use crate::geometry::{PyCube, PyRectangle};
+use crate::io::{TreeKind, load_tree, save_tree};
 use crate::point2d::PyPoint2D;
 use crate::point3d::PyPoint3D;
 use crate::types::PyData;
@@ -31,9 +31,11 @@ impl PyKdTree2D {
             .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
-    fn insert_bulk(&mut self, points: Vec<PyPoint2D>) {
+    fn insert_bulk(&mut self, points: Vec<PyPoint2D>) -> PyResult<()> {
         let rust_points: Vec<Point2D<PyData>> = points.into_iter().map(|p| p.into()).collect();
-        let _ = self.tree.insert_bulk(rust_points);
+        self.tree
+            .insert_bulk(rust_points)
+            .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
     fn delete(&mut self, point: PyPoint2D) -> bool {
@@ -88,11 +90,14 @@ impl PyKdTree2D {
     /// Whether an equal point is stored in the tree.
     ///
     /// Args:
-    ///     point (Point2D): The point to look for.
+    ///     point (object): The object to look for. Non-`Point2D` values return False.
     ///
     /// Returns:
     ///     bool: True when an equal point is stored.
-    fn __contains__(&self, point: PyPoint2D) -> bool {
+    fn __contains__(&self, point: &Bound<'_, PyAny>) -> bool {
+        let Ok(point) = point.extract::<PyPoint2D>() else {
+            return false;
+        };
         let p: Point2D<PyData> = point.into();
         self.tree.contains(&p)
     }
@@ -129,11 +134,14 @@ impl PyKdTree2D {
     /// Args:
     ///     path (str): The path to the file.
     fn save(&self, path: &str) -> PyResult<()> {
-        let file = File::create(path)?;
-        bincode::serialize_into(file, &self.tree).map_err(|e| PyValueError::new_err(e.to_string()))
+        save_tree(&self.tree, TreeKind::KdTree2D, path)
     }
 
     /// Loads a tree from a file.
+    ///
+    /// Warning:
+    ///     Point payloads are deserialized with Python's ``pickle`` module, which can execute
+    ///     arbitrary code. Only load files from trusted sources.
     ///
     /// Args:
     ///     path (str): The path to the file.
@@ -142,9 +150,7 @@ impl PyKdTree2D {
     ///     The loaded tree.
     #[classmethod]
     fn load(_cls: &Bound<PyType>, path: &str) -> PyResult<Self> {
-        let file = File::open(path)?;
-        let tree =
-            bincode::deserialize_from(file).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let tree = load_tree(TreeKind::KdTree2D, path)?;
         Ok(PyKdTree2D { tree })
     }
 }
@@ -169,9 +175,11 @@ impl PyKdTree3D {
             .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
-    fn insert_bulk(&mut self, points: Vec<PyPoint3D>) {
+    fn insert_bulk(&mut self, points: Vec<PyPoint3D>) -> PyResult<()> {
         let rust_points: Vec<Point3D<PyData>> = points.into_iter().map(|p| p.into()).collect();
-        let _ = self.tree.insert_bulk(rust_points);
+        self.tree
+            .insert_bulk(rust_points)
+            .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
     fn delete(&mut self, point: PyPoint3D) -> bool {
@@ -226,11 +234,14 @@ impl PyKdTree3D {
     /// Whether an equal point is stored in the tree.
     ///
     /// Args:
-    ///     point (Point3D): The point to look for.
+    ///     point (object): The object to look for. Non-`Point3D` values return False.
     ///
     /// Returns:
     ///     bool: True when an equal point is stored.
-    fn __contains__(&self, point: PyPoint3D) -> bool {
+    fn __contains__(&self, point: &Bound<'_, PyAny>) -> bool {
+        let Ok(point) = point.extract::<PyPoint3D>() else {
+            return false;
+        };
         let p: Point3D<PyData> = point.into();
         self.tree.contains(&p)
     }
@@ -267,11 +278,14 @@ impl PyKdTree3D {
     /// Args:
     ///     path (str): The path to the file.
     fn save(&self, path: &str) -> PyResult<()> {
-        let file = File::create(path)?;
-        bincode::serialize_into(file, &self.tree).map_err(|e| PyValueError::new_err(e.to_string()))
+        save_tree(&self.tree, TreeKind::KdTree3D, path)
     }
 
     /// Loads a tree from a file.
+    ///
+    /// Warning:
+    ///     Point payloads are deserialized with Python's ``pickle`` module, which can execute
+    ///     arbitrary code. Only load files from trusted sources.
     ///
     /// Args:
     ///     path (str): The path to the file.
@@ -280,9 +294,7 @@ impl PyKdTree3D {
     ///     The loaded tree.
     #[classmethod]
     fn load(_cls: &Bound<PyType>, path: &str) -> PyResult<Self> {
-        let file = File::open(path)?;
-        let tree =
-            bincode::deserialize_from(file).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let tree = load_tree(TreeKind::KdTree3D, path)?;
         Ok(PyKdTree3D { tree })
     }
 }

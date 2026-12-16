@@ -26,7 +26,7 @@
 //! ```
 
 #[cfg(feature = "serde")]
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use tracing::info;
 
 use crate::{errors::SpartError, geometry::DistanceMetric, knn::KnnHeap};
@@ -146,10 +146,70 @@ impl<P: KdPoint> KdNode<P> {
 /// The tree stores points in k‑dimensional space (where `k` is provided during creation)
 /// and supports insertion, k‑nearest neighbor search, range search, and deletion.
 #[derive(Debug, Clone)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", derive(Serialize))]
 pub struct KdTree<P: KdPoint> {
     root: Option<Box<KdNode<P>>>,
     k: Option<usize>,
+}
+
+#[cfg(feature = "serde")]
+#[derive(Deserialize)]
+struct KdTreeRaw<P: KdPoint> {
+    root: Option<Box<KdNode<P>>>,
+    k: Option<usize>,
+}
+
+#[cfg(feature = "serde")]
+impl<'de, P> Deserialize<'de> for KdTree<P>
+where
+    P: KdPoint + Deserialize<'de>,
+{
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let raw = KdTreeRaw::<P>::deserialize(deserializer)?;
+        if raw.k == Some(0) {
+            return Err(serde::de::Error::custom(
+                "KdTree dimension must be greater than zero",
+            ));
+        }
+        if let Some(root) = raw.root.as_deref() {
+            let Some(dims) = raw.k else {
+                return Err(serde::de::Error::custom(
+                    "non-empty KdTree must specify a dimension",
+                ));
+            };
+            let mut stack = vec![root];
+            while let Some(node) = stack.pop() {
+                if node.point.dims() != dims {
+                    return Err(serde::de::Error::custom(format!(
+                        "KdTree point dimension {} does not match tree dimension {}",
+                        node.point.dims(),
+                        dims
+                    )));
+                }
+                let expected_size = 1usize
+                    .checked_add(KdNode::child_size(&node.left))
+                    .and_then(|s| s.checked_add(KdNode::child_size(&node.right)));
+                if expected_size != Some(node.size) {
+                    return Err(serde::de::Error::custom(
+                        "KdTree node subtree size is inconsistent",
+                    ));
+                }
+                if let Some(left) = node.left.as_deref() {
+                    stack.push(left);
+                }
+                if let Some(right) = node.right.as_deref() {
+                    stack.push(right);
+                }
+            }
+        }
+        Ok(KdTree {
+            root: raw.root,
+            k: raw.k,
+        })
+    }
 }
 
 impl<P: KdPoint> Default for KdTree<P> {

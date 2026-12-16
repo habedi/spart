@@ -196,7 +196,11 @@ Check out the [examples](https://github.com/habedi/spart/tree/main/pyspart/examp
 
 ### Serialization
 
-In Python, you can use the `save` and `load` methods to serialize and deserialize the tree to and from a file:
+In Python, you can use the `save` and `load` methods to serialize and deserialize the tree to and from a file.
+
+> [!IMPORTANT]
+> Point payloads are serialized with Python's `pickle` module, which can execute arbitrary code during deserialization.
+> Only call `load` on files from trusted sources.
 
 ```python
 from pyspart import Quadtree, Point2D

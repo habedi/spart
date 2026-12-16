@@ -1,12 +1,12 @@
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyType;
-use std::fs::File;
 
 use spart::geometry::{EuclideanDistance, Point2D};
 use spart::quadtree::Quadtree;
 
 use crate::geometry::PyRectangle;
+use crate::io::{TreeKind, load_tree, save_tree};
 use crate::point2d::PyPoint2D;
 use crate::types::PyData;
 
@@ -124,11 +124,14 @@ impl PyQuadtree {
     /// Whether an equal point is stored in the tree.
     ///
     /// Args:
-    ///     point (Point2D): The point to look for.
+    ///     point (object): The object to look for. Non-`Point2D` values return False.
     ///
     /// Returns:
     ///     bool: True when an equal point is stored.
-    fn __contains__(&self, point: PyPoint2D) -> bool {
+    fn __contains__(&self, point: &Bound<'_, PyAny>) -> bool {
+        let Ok(point) = point.extract::<PyPoint2D>() else {
+            return false;
+        };
         let p: Point2D<PyData> = point.into();
         self.tree.contains(&p)
     }
@@ -165,11 +168,14 @@ impl PyQuadtree {
     /// Args:
     ///     path (str): The path to the file.
     fn save(&self, path: &str) -> PyResult<()> {
-        let file = File::create(path)?;
-        bincode::serialize_into(file, &self.tree).map_err(|e| PyValueError::new_err(e.to_string()))
+        save_tree(&self.tree, TreeKind::Quadtree, path)
     }
 
     /// Loads a tree from a file.
+    ///
+    /// Warning:
+    ///     Point payloads are deserialized with Python's ``pickle`` module, which can execute
+    ///     arbitrary code. Only load files from trusted sources.
     ///
     /// Args:
     ///     path (str): The path to the file.
@@ -178,9 +184,7 @@ impl PyQuadtree {
     ///     The loaded tree.
     #[classmethod]
     fn load(_cls: &Bound<PyType>, path: &str) -> PyResult<Self> {
-        let file = File::open(path)?;
-        let tree =
-            bincode::deserialize_from(file).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let tree = load_tree(TreeKind::Quadtree, path)?;
         Ok(PyQuadtree { tree })
     }
 }

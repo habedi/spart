@@ -326,3 +326,227 @@ class TestBoundaryExtraction:
         tree = Quadtree(dict(self.RECT, unrelated="ignored"), 4)
         assert tree.insert(Point2D(10.0, 10.0, "a"))
         assert len(tree) == 1
+
+    @pytest.mark.parametrize(
+        "bad_rect",
+        [
+            {"x": 0.0, "y": 0.0, "width": -1.0, "height": 10.0},
+            {"x": 0.0, "y": 0.0, "width": 10.0, "height": -1.0},
+            {"x": 0.0, "y": 0.0, "width": float("nan"), "height": 10.0},
+            {"x": 0.0, "y": 0.0, "width": 10.0, "height": float("inf")},
+            {"x": float("nan"), "y": 0.0, "width": 10.0, "height": 10.0},
+            {"x": float("-inf"), "y": 0.0, "width": 10.0, "height": 10.0},
+            {"x": 1e308, "y": 0.0, "width": 1e308, "height": 10.0},
+        ],
+    )
+    def test_quadtree_rejects_invalid_boundary_extents(self, bad_rect):
+        with pytest.raises(ValueError):
+            Quadtree(bad_rect, 4)
+
+    @pytest.mark.parametrize(
+        "bad_cube",
+        [
+            {"x": 0.0, "y": 0.0, "z": 0.0, "width": -1.0, "height": 10.0, "depth": 10.0},
+            {"x": 0.0, "y": 0.0, "z": 0.0, "width": 10.0, "height": -1.0, "depth": 10.0},
+            {"x": 0.0, "y": 0.0, "z": 0.0, "width": 10.0, "height": 10.0, "depth": -1.0},
+            {"x": 0.0, "y": 0.0, "z": 0.0, "width": float("inf"), "height": 10.0, "depth": 10.0},
+            {"x": 0.0, "y": 0.0, "z": 0.0, "width": 10.0, "height": float("nan"), "depth": 10.0},
+            {"x": 0.0, "y": 0.0, "z": float("inf"), "width": 10.0, "height": 10.0, "depth": 10.0},
+            {"x": 0.0, "y": 0.0, "z": 1e308, "width": 10.0, "height": 10.0, "depth": 1e308},
+        ],
+    )
+    def test_octree_rejects_invalid_boundary_extents(self, bad_cube):
+        with pytest.raises(ValueError):
+            Octree(bad_cube, 4)
+
+    def test_zero_extent_boundary_is_accepted(self):
+        qt = Quadtree({"x": 5.0, "y": 5.0, "width": 0.0, "height": 0.0}, 4)
+        assert qt.insert(Point2D(5.0, 5.0, "exact"))
+        ot = Octree({"x": 5.0, "y": 5.0, "z": 5.0, "width": 0.0, "height": 0.0, "depth": 0.0}, 4)
+        assert ot.insert(Point3D(5.0, 5.0, 5.0, "exact"))
+
+    def test_range_search_bbox_rejects_invalid_query_extents(self):
+        qt = Quadtree(self.RECT, 4)
+        qt.insert(Point2D(10.0, 10.0, "a"))
+        with pytest.raises(ValueError):
+            qt.range_search_bbox({"x": 0.0, "y": 0.0, "width": -5.0, "height": 10.0})
+        with pytest.raises(ValueError):
+            qt.range_search_bbox({"x": 0.0, "y": 0.0, "width": float("nan"), "height": 10.0})
+
+        ot = Octree(self.CUBE, 4)
+        ot.insert(Point3D(10.0, 10.0, 10.0, "a"))
+        with pytest.raises(ValueError):
+            ot.range_search_bbox(
+                {"x": 0.0, "y": 0.0, "z": 0.0, "width": 10.0, "height": 10.0, "depth": float("inf")}
+            )
+
+
+class _AmbiguousEq:
+    """Mimics payloads such as NumPy arrays whose __eq__ cannot be coerced to bool."""
+
+    def __eq__(self, other):
+        raise ValueError("The truth value of an array with more than one element is ambiguous")
+
+
+class TestPythonProtocolCompliance:
+    """Test Python data model compliance for Point2D, Point3D, and tree containers."""
+
+    def test_point2d_equality_with_other_types(self):
+        p = Point2D(1.0, 2.0, "a")
+        assert (p == p) is True
+        assert (p != p) is False
+        assert (p == None) is False  # noqa: E711
+        assert (p != None) is True  # noqa: E711
+        assert (p == "not a point") is False
+        assert (p != "not a point") is True
+        assert (p == Point3D(1.0, 2.0, 0.0, "a")) is False
+        assert (p != Point3D(1.0, 2.0, 0.0, "a")) is True
+        assert p in [None, "other", p]
+        with pytest.raises(TypeError):
+            _ = p < p
+
+    def test_point3d_equality_with_other_types(self):
+        p = Point3D(1.0, 2.0, 3.0, "a")
+        assert (p == p) is True
+        assert (p != p) is False
+        assert (p == None) is False  # noqa: E711
+        assert (p != None) is True  # noqa: E711
+        assert (p == "not a point") is False
+        assert (p != "not a point") is True
+        assert (p == Point2D(1.0, 2.0, "a")) is False
+        assert (p != Point2D(1.0, 2.0, "a")) is True
+        assert p in [None, "other", p]
+        with pytest.raises(TypeError):
+            _ = p < p
+
+    def test_points_are_not_hashable(self):
+        from collections.abc import Hashable
+
+        assert Point2D.__hash__ is None
+        assert Point3D.__hash__ is None
+        assert not issubclass(Point2D, Hashable)
+        assert not issubclass(Point3D, Hashable)
+        p2 = Point2D(1.0, 2.0, "a")
+        p3 = Point3D(1.0, 2.0, 3.0, "a")
+        assert not isinstance(p2, Hashable)
+        assert not isinstance(p3, Hashable)
+        with pytest.raises(TypeError):
+            hash(p2)
+        with pytest.raises(TypeError):
+            hash(p3)
+
+    @pytest.mark.parametrize(
+        "tree_factory,wrong_point",
+        [
+            (
+                lambda: Quadtree({"x": 0.0, "y": 0.0, "width": 100.0, "height": 100.0}, 4),
+                Point3D(1.0, 2.0, 3.0, "a"),
+            ),
+            (
+                lambda: Octree(
+                    {"x": 0.0, "y": 0.0, "z": 0.0, "width": 100.0, "height": 100.0, "depth": 100.0},
+                    4,
+                ),
+                Point2D(1.0, 2.0, "a"),
+            ),
+            (KdTree2D, Point3D(1.0, 2.0, 3.0, "a")),
+            (KdTree3D, Point2D(1.0, 2.0, "a")),
+            (lambda: RTree2D(4), Point3D(1.0, 2.0, 3.0, "a")),
+            (lambda: RTree3D(4), Point2D(1.0, 2.0, "a")),
+            (lambda: RStarTree2D(4), Point3D(1.0, 2.0, 3.0, "a")),
+            (lambda: RStarTree3D(4), Point2D(1.0, 2.0, "a")),
+        ],
+    )
+    def test_tree_contains_mismatched_types_returns_false(self, tree_factory, wrong_point):
+        tree = tree_factory()
+        assert (None in tree) is False
+        assert ("not a point" in tree) is False
+        assert (42 in tree) is False
+        assert (wrong_point in tree) is False
+
+    def test_point_equality_reflexive_for_non_reflexive_payloads(self):
+        nan = float("nan")
+        ambiguous = _AmbiguousEq()
+        for payload in (nan, ambiguous):
+            p2 = Point2D(1.0, 2.0, payload)
+            assert p2 == p2
+            assert not (p2 != p2)
+            p3 = Point3D(1.0, 2.0, 3.0, payload)
+            assert p3 == p3
+            assert not (p3 != p3)
+
+    @pytest.mark.parametrize(
+        "tree_factory,make_point",
+        [
+            (
+                lambda: Quadtree({"x": 0.0, "y": 0.0, "width": 100.0, "height": 100.0}, 4),
+                lambda x, d: Point2D(x, x, d),
+            ),
+            (
+                lambda: Octree(
+                    {"x": 0.0, "y": 0.0, "z": 0.0, "width": 100.0, "height": 100.0, "depth": 100.0},
+                    4,
+                ),
+                lambda x, d: Point3D(x, x, x, d),
+            ),
+            (KdTree2D, lambda x, d: Point2D(x, x, d)),
+            (KdTree3D, lambda x, d: Point3D(x, x, x, d)),
+            (lambda: RTree2D(4), lambda x, d: Point2D(x, x, d)),
+            (lambda: RTree3D(4), lambda x, d: Point3D(x, x, x, d)),
+            (lambda: RStarTree2D(4), lambda x, d: Point2D(x, x, d)),
+            (lambda: RStarTree3D(4), lambda x, d: Point3D(x, x, x, d)),
+        ],
+    )
+    def test_all_trees_contains_and_delete_non_reflexive_payload(self, tree_factory, make_point):
+        tree = tree_factory()
+        p_nan = make_point(10.0, float("nan"))
+        p_amb = make_point(20.0, _AmbiguousEq())
+        tree.insert(p_nan)
+        tree.insert(p_amb)
+
+        assert p_nan in tree
+        assert tree.contains(p_nan)
+        assert p_amb in tree
+        assert tree.contains(p_amb)
+
+        assert tree.delete(p_nan) is True
+        assert tree.delete(p_amb) is True
+        assert len(tree) == 0
+
+    def test_kdtree2d_delete_interior_with_non_reflexive_successor(self):
+        tree = KdTree2D()
+        root = Point2D(10.0, 10.0, "root")
+        left = Point2D(5.0, 5.0, "left")
+        succ_nan = Point2D(15.0, 15.0, float("nan"))
+        succ_amb = Point2D(20.0, 20.0, _AmbiguousEq())
+
+        for pt in (root, left, succ_nan, succ_amb):
+            tree.insert(pt)
+
+        # Deleting the root promotes succ_nan and deletes it from the right subtree.
+        assert tree.delete(root) is True
+        assert len(tree) == 3
+        assert root not in tree
+        assert len(tree.knn_search(Point2D(0.0, 0.0, None), 10)) == 3
+
+        # Deleting the new root promotes succ_amb.
+        assert tree.delete(succ_nan) is True
+        assert len(tree) == 2
+        assert succ_nan not in tree
+        assert succ_amb in tree
+        assert len(tree.knn_search(Point2D(0.0, 0.0, None), 10)) == 2
+
+    def test_kdtree3d_delete_interior_with_non_reflexive_successor(self):
+        tree = KdTree3D()
+        root = Point3D(10.0, 10.0, 10.0, "root")
+        left = Point3D(5.0, 5.0, 5.0, "left")
+        succ = Point3D(15.0, 15.0, 15.0, _AmbiguousEq())
+
+        for pt in (root, left, succ):
+            tree.insert(pt)
+
+        assert tree.delete(root) is True
+        assert len(tree) == 2
+        assert root not in tree
+        assert succ in tree
+        assert len(tree.knn_search(Point3D(0.0, 0.0, 0.0, None), 10)) == 2
