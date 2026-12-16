@@ -34,10 +34,10 @@ jobs:
           - os: ubuntu-latest
             target: aarch64-unknown-linux-musl
             zig: true
-          - os: macos-14
+          - os: macos-15
             target: aarch64-apple-darwin
             zig: false
-          - os: macos-14
+          - os: macos-15
             target: x86_64-apple-darwin
             zig: false
           # Windows. The runner is x86_64; the ARM64 wheel is cross-compiled.

@@ -31,7 +31,7 @@ use crate::errors::SpartError;
 use crate::geometry::{DistanceMetric, HasMinDistance, Point2D, Rectangle, span};
 use crate::knn::KnnHeap;
 #[cfg(feature = "serde")]
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use tracing::info;
 
 /// Deepest level a node will subdivide to.
@@ -48,7 +48,7 @@ const MAX_DEPTH: usize = 32;
 ///
 /// * `T`: The type of additional data stored in each point.
 #[derive(Debug, Clone)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", derive(Serialize))]
 pub struct Quadtree<T: Clone + PartialEq> {
     boundary: Rectangle,
     points: Vec<Point2D<T>>,
@@ -63,6 +63,124 @@ pub struct Quadtree<T: Clone + PartialEq> {
     northwest: Option<Box<Quadtree<T>>>,
     southeast: Option<Box<Quadtree<T>>>,
     southwest: Option<Box<Quadtree<T>>>,
+}
+
+#[cfg(feature = "serde")]
+#[derive(Deserialize)]
+struct QuadtreeRaw<T: Clone + PartialEq> {
+    boundary: Rectangle,
+    points: Vec<Point2D<T>>,
+    capacity: usize,
+    divided: bool,
+    depth: usize,
+    count: usize,
+    northeast: Option<Box<QuadtreeRaw<T>>>,
+    northwest: Option<Box<QuadtreeRaw<T>>>,
+    southeast: Option<Box<QuadtreeRaw<T>>>,
+    southwest: Option<Box<QuadtreeRaw<T>>>,
+}
+
+#[cfg(feature = "serde")]
+fn validate_quadtree_raw<T: Clone + PartialEq>(
+    raw: QuadtreeRaw<T>,
+    expected_depth: usize,
+    expected_capacity: usize,
+) -> Result<Quadtree<T>, String> {
+    let b = &raw.boundary;
+    if !(b.x.is_finite()
+        && b.y.is_finite()
+        && b.width.is_finite()
+        && b.height.is_finite()
+        && b.width >= 0.0
+        && b.height >= 0.0
+        && (b.x + b.width).is_finite()
+        && (b.y + b.height).is_finite())
+    {
+        return Err("invalid Quadtree boundary".to_string());
+    }
+    if raw.capacity == 0 || raw.capacity != expected_capacity {
+        return Err(format!("invalid Quadtree capacity: {}", raw.capacity));
+    }
+    if raw.depth != expected_depth || raw.depth > MAX_DEPTH {
+        return Err(format!("invalid Quadtree depth: {}", raw.depth));
+    }
+
+    if raw.divided {
+        if raw.depth >= MAX_DEPTH {
+            return Err("divided Quadtree node at or beyond MAX_DEPTH".to_string());
+        }
+        if !raw.points.is_empty() {
+            return Err("divided Quadtree node must not hold direct points".to_string());
+        }
+        let (Some(ne), Some(nw), Some(se), Some(sw)) =
+            (raw.northeast, raw.northwest, raw.southeast, raw.southwest)
+        else {
+            return Err("divided Quadtree node is missing children".to_string());
+        };
+        let next_depth = expected_depth + 1;
+        let ne = Box::new(validate_quadtree_raw(*ne, next_depth, expected_capacity)?);
+        let nw = Box::new(validate_quadtree_raw(*nw, next_depth, expected_capacity)?);
+        let se = Box::new(validate_quadtree_raw(*se, next_depth, expected_capacity)?);
+        let sw = Box::new(validate_quadtree_raw(*sw, next_depth, expected_capacity)?);
+        let expected_count = ne
+            .count
+            .checked_add(nw.count)
+            .and_then(|c| c.checked_add(se.count))
+            .and_then(|c| c.checked_add(sw.count));
+        if expected_count != Some(raw.count) {
+            return Err("Quadtree node count does not match children".to_string());
+        }
+        Ok(Quadtree {
+            boundary: raw.boundary,
+            points: raw.points,
+            capacity: raw.capacity,
+            divided: true,
+            depth: raw.depth,
+            count: raw.count,
+            northeast: Some(ne),
+            northwest: Some(nw),
+            southeast: Some(se),
+            southwest: Some(sw),
+        })
+    } else {
+        if raw.northeast.is_some()
+            || raw.northwest.is_some()
+            || raw.southeast.is_some()
+            || raw.southwest.is_some()
+        {
+            return Err("undivided Quadtree node must not have children".to_string());
+        }
+        if raw.count != raw.points.len() {
+            return Err("Quadtree leaf count does not match stored points".to_string());
+        }
+        Ok(Quadtree {
+            boundary: raw.boundary,
+            points: raw.points,
+            capacity: raw.capacity,
+            divided: false,
+            depth: raw.depth,
+            count: raw.count,
+            northeast: None,
+            northwest: None,
+            southeast: None,
+            southwest: None,
+        })
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de, T> Deserialize<'de> for Quadtree<T>
+where
+    T: Clone + PartialEq + Deserialize<'de>,
+{
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let raw = QuadtreeRaw::<T>::deserialize(deserializer)?;
+        let cap = raw.capacity;
+        validate_quadtree_raw(raw, 0, cap).map_err(serde::de::Error::custom)
+    }
 }
 
 impl<T: Clone + PartialEq + std::fmt::Debug> Quadtree<T> {

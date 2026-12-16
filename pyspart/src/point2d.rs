@@ -2,7 +2,7 @@ use pyo3::basic::CompareOp;
 use pyo3::prelude::*;
 use spart::geometry::Point2D;
 
-use crate::types::PyData;
+use crate::types::{PyData, py_obj_eq};
 
 #[pyclass(name = "Point2D", get_all, from_py_object)]
 #[derive(Debug)]
@@ -24,14 +24,7 @@ impl Clone for PyPoint2D {
 
 impl PartialEq for PyPoint2D {
     fn eq(&self, other: &Self) -> bool {
-        self.x == other.x
-            && self.y == other.y
-            && Python::attach(|py| {
-                match self.data.bind(py).rich_compare(&other.data, CompareOp::Eq) {
-                    Ok(result) => result.is_truthy().unwrap_or(false),
-                    Err(_) => false,
-                }
-            })
+        self.x == other.x && self.y == other.y && py_obj_eq(&self.data, &other.data)
     }
 }
 
@@ -42,16 +35,23 @@ impl PyPoint2D {
         PyPoint2D { x, y, data }
     }
 
-    /// Python equality comparison.
-    fn __eq__(&self, other: &Self) -> bool {
-        self.eq(other)
-    }
-
-    /// Python hash function (not hashable due to mutable data).
-    fn __hash__(&self) -> PyResult<isize> {
-        Err(pyo3::exceptions::PyTypeError::new_err(
-            "Point2D objects are not hashable",
-        ))
+    /// Python equality comparison (`==` and `!=`), returning `NotImplemented` for other types
+    /// and ordering operators.
+    fn __richcmp__(
+        &self,
+        py: Python<'_>,
+        other: &Bound<'_, PyAny>,
+        op: CompareOp,
+    ) -> PyResult<Py<PyAny>> {
+        let Ok(other) = other.cast::<Self>() else {
+            return Ok(py.NotImplemented());
+        };
+        let is_eq = self.eq(&other.borrow());
+        match op {
+            CompareOp::Eq => Ok(is_eq.into_pyobject(py)?.to_owned().into_any().unbind()),
+            CompareOp::Ne => Ok((!is_eq).into_pyobject(py)?.to_owned().into_any().unbind()),
+            _ => Ok(py.NotImplemented()),
+        }
     }
 }
 
@@ -66,12 +66,10 @@ impl From<&Point2D<PyData>> for PyPoint2D {
         Python::attach(|py| PyPoint2D {
             x: p.x,
             y: p.y,
-            data: p
-                .data
-                .as_ref()
-                .expect("Point2D data should not be None in Python bindings")
-                .0
-                .clone_ref(py),
+            data: match p.data.as_ref() {
+                Some(data) => data.0.clone_ref(py),
+                None => py.None(),
+            },
         })
     }
 }

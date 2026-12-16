@@ -128,4 +128,67 @@ mod tests {
         );
         Ok(())
     }
+
+    #[test]
+    fn test_deserialize_rejects_invalid_invariants() {
+        // Quadtree with capacity = 0.
+        let mut qt_bytes = Vec::new();
+        for v in [0.0_f64, 0.0, 100.0, 100.0] {
+            qt_bytes.extend_from_slice(&v.to_le_bytes());
+        }
+        qt_bytes.extend_from_slice(&0_u64.to_le_bytes()); // points len
+        qt_bytes.extend_from_slice(&0_u64.to_le_bytes()); // capacity = 0
+        qt_bytes.push(0); // divided = false
+        qt_bytes.extend_from_slice(&0_u64.to_le_bytes()); // depth = 0
+        qt_bytes.extend_from_slice(&0_u64.to_le_bytes()); // count = 0
+        qt_bytes.extend_from_slice(&[0, 0, 0, 0]); // children = None
+        assert!(bincode::deserialize::<Quadtree<String>>(&qt_bytes).is_err());
+
+        // Octree with capacity = 0.
+        let mut ot_bytes = Vec::new();
+        for v in [0.0_f64, 0.0, 0.0, 100.0, 100.0, 100.0] {
+            ot_bytes.extend_from_slice(&v.to_le_bytes());
+        }
+        ot_bytes.extend_from_slice(&0_u64.to_le_bytes()); // points len
+        ot_bytes.extend_from_slice(&0_u64.to_le_bytes()); // capacity = 0
+        ot_bytes.push(0); // divided = false
+        ot_bytes.extend_from_slice(&0_u64.to_le_bytes()); // depth = 0
+        ot_bytes.extend_from_slice(&0_u64.to_le_bytes()); // count = 0
+        ot_bytes.extend_from_slice(&[0; 8]); // children = None
+        assert!(bincode::deserialize::<Octree<String>>(&ot_bytes).is_err());
+
+        // KdTree with k = Some(0).
+        let mut kd_zero = vec![0u8, 1u8]; // root = None, k = Some(...)
+        kd_zero.extend_from_slice(&0_u64.to_le_bytes());
+        assert!(bincode::deserialize::<KdTree<Point2D<String>>>(&kd_zero).is_err());
+
+        // KdTree<Point2D> with non-empty root and k = Some(3).
+        let mut kd_bad_k = vec![1u8]; // root = Some
+        kd_bad_k.extend_from_slice(&1.0_f64.to_le_bytes());
+        kd_bad_k.extend_from_slice(&2.0_f64.to_le_bytes());
+        kd_bad_k.push(0); // data = None
+        kd_bad_k.extend_from_slice(&[0, 0]); // left = None, right = None
+        kd_bad_k.extend_from_slice(&1_u64.to_le_bytes()); // size = 1
+        kd_bad_k.push(1); // k = Some
+        kd_bad_k.extend_from_slice(&3_u64.to_le_bytes()); // k = 3
+        assert!(bincode::deserialize::<KdTree<Point2D<String>>>(&kd_bad_k).is_err());
+
+        // RTree with max_entries = 1.
+        let mut rt_bad_max = Vec::new();
+        rt_bad_max.extend_from_slice(&0_u64.to_le_bytes()); // root.entries len
+        rt_bad_max.push(1); // root.is_leaf = true
+        rt_bad_max.extend_from_slice(&1_u64.to_le_bytes()); // max_entries = 1
+        rt_bad_max.extend_from_slice(&1_u64.to_le_bytes()); // min_entries = 1
+        rt_bad_max.extend_from_slice(&0_u64.to_le_bytes()); // len = 0
+        assert!(bincode::deserialize::<RTree<Point2D<String>>>(&rt_bad_max).is_err());
+
+        // RStarTree with min_entries > max_entries.
+        let mut rst_bad_min = Vec::new();
+        rst_bad_min.extend_from_slice(&0_u64.to_le_bytes()); // root.entries len
+        rst_bad_min.push(1); // root.is_leaf = true
+        rst_bad_min.extend_from_slice(&4_u64.to_le_bytes()); // max_entries = 4
+        rst_bad_min.extend_from_slice(&5_u64.to_le_bytes()); // min_entries = 5
+        rst_bad_min.extend_from_slice(&0_u64.to_le_bytes()); // len = 0
+        assert!(bincode::deserialize::<RStarTree<Point2D<String>>>(&rst_bad_min).is_err());
+    }
 }

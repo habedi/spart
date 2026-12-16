@@ -30,7 +30,7 @@ use crate::errors::SpartError;
 use crate::geometry::{Cube, DistanceMetric, HasMinDistance, Point3D, span};
 use crate::knn::KnnHeap;
 #[cfg(feature = "serde")]
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use tracing::info;
 
 /// Deepest level a node will subdivide to.
@@ -47,7 +47,7 @@ const MAX_DEPTH: usize = 32;
 ///
 /// * `T`: The type of additional data stored in each point.
 #[derive(Debug, Clone)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", derive(Serialize))]
 pub struct Octree<T: Clone + PartialEq> {
     boundary: Cube,
     points: Vec<Point3D<T>>,
@@ -66,6 +66,165 @@ pub struct Octree<T: Clone + PartialEq> {
     back_top_right: Option<Box<Octree<T>>>,
     back_bottom_left: Option<Box<Octree<T>>>,
     back_bottom_right: Option<Box<Octree<T>>>,
+}
+
+#[cfg(feature = "serde")]
+#[derive(Deserialize)]
+struct OctreeRaw<T: Clone + PartialEq> {
+    boundary: Cube,
+    points: Vec<Point3D<T>>,
+    capacity: usize,
+    divided: bool,
+    depth: usize,
+    count: usize,
+    front_top_left: Option<Box<OctreeRaw<T>>>,
+    front_top_right: Option<Box<OctreeRaw<T>>>,
+    front_bottom_left: Option<Box<OctreeRaw<T>>>,
+    front_bottom_right: Option<Box<OctreeRaw<T>>>,
+    back_top_left: Option<Box<OctreeRaw<T>>>,
+    back_top_right: Option<Box<OctreeRaw<T>>>,
+    back_bottom_left: Option<Box<OctreeRaw<T>>>,
+    back_bottom_right: Option<Box<OctreeRaw<T>>>,
+}
+
+#[cfg(feature = "serde")]
+fn validate_octree_raw<T: Clone + PartialEq>(
+    raw: OctreeRaw<T>,
+    expected_depth: usize,
+    expected_capacity: usize,
+) -> Result<Octree<T>, String> {
+    let b = &raw.boundary;
+    if !(b.x.is_finite()
+        && b.y.is_finite()
+        && b.z.is_finite()
+        && b.width.is_finite()
+        && b.height.is_finite()
+        && b.depth.is_finite()
+        && b.width >= 0.0
+        && b.height >= 0.0
+        && b.depth >= 0.0
+        && (b.x + b.width).is_finite()
+        && (b.y + b.height).is_finite()
+        && (b.z + b.depth).is_finite())
+    {
+        return Err("invalid Octree boundary".to_string());
+    }
+    if raw.capacity == 0 || raw.capacity != expected_capacity {
+        return Err(format!("invalid Octree capacity: {}", raw.capacity));
+    }
+    if raw.depth != expected_depth || raw.depth > MAX_DEPTH {
+        return Err(format!("invalid Octree depth: {}", raw.depth));
+    }
+
+    if raw.divided {
+        if raw.depth >= MAX_DEPTH {
+            return Err("divided Octree node at or beyond MAX_DEPTH".to_string());
+        }
+        if !raw.points.is_empty() {
+            return Err("divided Octree node must not hold direct points".to_string());
+        }
+        let (
+            Some(ftl),
+            Some(ftr),
+            Some(fbl),
+            Some(fbr),
+            Some(btl),
+            Some(btr),
+            Some(bbl),
+            Some(bbr),
+        ) = (
+            raw.front_top_left,
+            raw.front_top_right,
+            raw.front_bottom_left,
+            raw.front_bottom_right,
+            raw.back_top_left,
+            raw.back_top_right,
+            raw.back_bottom_left,
+            raw.back_bottom_right,
+        )
+        else {
+            return Err("divided Octree node is missing children".to_string());
+        };
+        let next_depth = expected_depth + 1;
+        let ftl = Box::new(validate_octree_raw(*ftl, next_depth, expected_capacity)?);
+        let ftr = Box::new(validate_octree_raw(*ftr, next_depth, expected_capacity)?);
+        let fbl = Box::new(validate_octree_raw(*fbl, next_depth, expected_capacity)?);
+        let fbr = Box::new(validate_octree_raw(*fbr, next_depth, expected_capacity)?);
+        let btl = Box::new(validate_octree_raw(*btl, next_depth, expected_capacity)?);
+        let btr = Box::new(validate_octree_raw(*btr, next_depth, expected_capacity)?);
+        let bbl = Box::new(validate_octree_raw(*bbl, next_depth, expected_capacity)?);
+        let bbr = Box::new(validate_octree_raw(*bbr, next_depth, expected_capacity)?);
+        let expected_count = [
+            ftl.count, ftr.count, fbl.count, fbr.count, btl.count, btr.count, bbl.count, bbr.count,
+        ]
+        .into_iter()
+        .try_fold(0usize, usize::checked_add);
+        if expected_count != Some(raw.count) {
+            return Err("Octree node count does not match children".to_string());
+        }
+        Ok(Octree {
+            boundary: raw.boundary,
+            points: raw.points,
+            capacity: raw.capacity,
+            divided: true,
+            depth: raw.depth,
+            count: raw.count,
+            front_top_left: Some(ftl),
+            front_top_right: Some(ftr),
+            front_bottom_left: Some(fbl),
+            front_bottom_right: Some(fbr),
+            back_top_left: Some(btl),
+            back_top_right: Some(btr),
+            back_bottom_left: Some(bbl),
+            back_bottom_right: Some(bbr),
+        })
+    } else {
+        if raw.front_top_left.is_some()
+            || raw.front_top_right.is_some()
+            || raw.front_bottom_left.is_some()
+            || raw.front_bottom_right.is_some()
+            || raw.back_top_left.is_some()
+            || raw.back_top_right.is_some()
+            || raw.back_bottom_left.is_some()
+            || raw.back_bottom_right.is_some()
+        {
+            return Err("undivided Octree node must not have children".to_string());
+        }
+        if raw.count != raw.points.len() {
+            return Err("Octree leaf count does not match stored points".to_string());
+        }
+        Ok(Octree {
+            boundary: raw.boundary,
+            points: raw.points,
+            capacity: raw.capacity,
+            divided: false,
+            depth: raw.depth,
+            count: raw.count,
+            front_top_left: None,
+            front_top_right: None,
+            front_bottom_left: None,
+            front_bottom_right: None,
+            back_top_left: None,
+            back_top_right: None,
+            back_bottom_left: None,
+            back_bottom_right: None,
+        })
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de, T> Deserialize<'de> for Octree<T>
+where
+    T: Clone + PartialEq + Deserialize<'de>,
+{
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let raw = OctreeRaw::<T>::deserialize(deserializer)?;
+        let cap = raw.capacity;
+        validate_octree_raw(raw, 0, cap).map_err(serde::de::Error::custom)
+    }
 }
 
 impl<T: Clone + PartialEq + std::fmt::Debug> Octree<T> {

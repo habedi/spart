@@ -17,8 +17,8 @@
 //! # Key Design Notes
 //!
 //! ## Data Handling
-//! All points must have non-None data when converted from Python. Conversions will
-//! panic with descriptive messages if None data is encountered.
+//! Points carry an arbitrary Python object as `data`. When converting a Rust point whose
+//! optional payload is `None` (for example after deserialization), `data` maps to Python `None`.
 //!
 //! # Example
 //!
@@ -40,6 +40,7 @@
 use pyo3::prelude::*;
 
 mod geometry;
+mod io;
 mod kdtree;
 mod octree;
 mod point2d;

@@ -35,13 +35,15 @@ use crate::geometry::{
     Point2D, Point3D, Rectangle,
 };
 use crate::knn::KnnHeap;
+#[cfg(feature = "serde")]
+use crate::rtree_common::check_structure as common_check_structure;
 use crate::rtree_common::{
     KnnCandidate, compute_group_mbr as common_compute_group_mbr,
     delete_entry as common_delete_entry, node_height as common_node_height,
     search_node as common_search_node, search_node_radius as common_search_node_radius,
 };
 #[cfg(feature = "serde")]
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 use tracing::{debug, info};
@@ -85,13 +87,65 @@ pub(crate) struct RTreeNode<T: BoundedObject> {
 /// The tree is initialized with a maximum number of entries per node. If a node exceeds this
 /// number, it will split. The tree supports insertion, deletion, and range searches.
 #[derive(Debug, Clone)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", derive(Serialize))]
 pub struct RTree<T: BoundedObject> {
     root: RTreeNode<T>,
     max_entries: usize,
     min_entries: usize,
     /// Objects held in the tree. Tracked here so `len` is a constant-time read rather than a walk.
     len: usize,
+}
+
+#[cfg(feature = "serde")]
+#[derive(Deserialize)]
+struct RTreeRaw<T: BoundedObject> {
+    root: RTreeNode<T>,
+    max_entries: usize,
+    min_entries: usize,
+    len: usize,
+}
+
+#[cfg(feature = "serde")]
+impl<'de, T> Deserialize<'de> for RTree<T>
+where
+    T: BoundedObject + Deserialize<'de>,
+    T::Volume: Deserialize<'de>,
+{
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let raw = RTreeRaw::<T>::deserialize(deserializer)?;
+        if raw.max_entries < 2 {
+            return Err(serde::de::Error::custom(format!(
+                "invalid RTree max_entries: {}",
+                raw.max_entries
+            )));
+        }
+        if raw.min_entries == 0
+            || raw.min_entries > raw.max_entries
+            || raw.min_entries.saturating_mul(2) > raw.max_entries.saturating_add(1)
+        {
+            return Err(serde::de::Error::custom(format!(
+                "invalid RTree min_entries {} for max_entries {}",
+                raw.min_entries, raw.max_entries
+            )));
+        }
+        let objects = common_check_structure(&raw.root, raw.max_entries, None)
+            .map_err(|problems| serde::de::Error::custom(problems.join("; ")))?;
+        if objects != raw.len {
+            return Err(serde::de::Error::custom(format!(
+                "RTree len {} does not match reachable object count {}",
+                raw.len, objects
+            )));
+        }
+        Ok(RTree {
+            root: raw.root,
+            max_entries: raw.max_entries,
+            min_entries: raw.min_entries,
+            len: raw.len,
+        })
+    }
 }
 
 // Common trait implementations to unify algorithms across R-tree family.

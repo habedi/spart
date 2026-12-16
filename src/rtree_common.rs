@@ -222,25 +222,16 @@ impl<E: EntryAccess> PartialOrd for KnnCandidate<'_, E> {
     }
 }
 
-/// Test-only check of the structural invariants every tree in the R-tree family must hold, and of
-/// how many objects are actually reachable.
+/// Checks the structural invariants every tree in the R-tree family must hold, and counts how many
+/// objects are reachable.
 ///
-/// The invariants are what the search algorithms rely on:
-///
-/// * a leaf node holds only object entries and an interior node only subtree entries, because
-///   mixing them used to make whole subtrees unreachable;
-/// * every leaf sits at the same depth;
-/// * no node holds more than `max_entries` entries, and (when `min_entries` is given) no node other
-///   than the root holds fewer than that.
-///
-/// Returns the number of reachable objects so callers can assert nothing was lost.
-#[cfg(test)]
-pub(crate) fn assert_structure<N>(
+/// Returns `Ok(reachable_objects)` when every invariant holds, or `Err(problems)` otherwise.
+#[cfg(any(test, feature = "serde"))]
+pub(crate) fn check_structure<N>(
     root: &N,
     max_entries: usize,
     min_entries: Option<usize>,
-    context: &str,
-) -> usize
+) -> Result<usize, Vec<String>>
 where
     N: NodeAccess,
     N::Entry: EntryAccess<Node = N>,
@@ -263,6 +254,12 @@ where
             problems.push(format!(
                 "node at depth {depth} holds {size} entries, above max_entries={max_entries}"
             ));
+        }
+        if !is_root && size == 0 {
+            problems.push(format!("non-root node at depth {depth} is empty"));
+        }
+        if !node.is_leaf() && size == 0 {
+            problems.push(format!("interior node at depth {depth} has no children"));
         }
         if let Some(min) = min_entries {
             if !is_root && size < min {
@@ -319,11 +316,45 @@ where
     );
     leaf_depths.sort_unstable();
     leaf_depths.dedup();
-    if leaf_depths.len() > 1 {
+    if leaf_depths.is_empty() {
+        problems.push("tree contains no leaf nodes".to_string());
+    } else if leaf_depths.len() > 1 {
         problems.push(format!("leaves sit at differing depths: {leaf_depths:?}"));
     }
-    assert!(problems.is_empty(), "{context}: {problems:#?}");
-    objects
+    if problems.is_empty() {
+        Ok(objects)
+    } else {
+        Err(problems)
+    }
+}
+
+/// Test-only check of the structural invariants every tree in the R-tree family must hold, and of
+/// how many objects are actually reachable.
+///
+/// The invariants are what the search algorithms rely on:
+///
+/// * a leaf node holds only object entries and an interior node only subtree entries, because
+///   mixing them used to make whole subtrees unreachable;
+/// * every leaf sits at the same depth;
+/// * no node holds more than `max_entries` entries, and (when `min_entries` is given) no node other
+///   than the root holds fewer than that.
+///
+/// Returns the number of reachable objects so callers can assert nothing was lost.
+#[cfg(test)]
+pub(crate) fn assert_structure<N>(
+    root: &N,
+    max_entries: usize,
+    min_entries: Option<usize>,
+    context: &str,
+) -> usize
+where
+    N: NodeAccess,
+    N::Entry: EntryAccess<Node = N>,
+{
+    match check_structure(root, max_entries, min_entries) {
+        Ok(objects) => objects,
+        Err(problems) => panic!("{context}: {problems:#?}"),
+    }
 }
 
 /// Writes the [`SpatialIndex`](crate::index::SpatialIndex) impl for one R-tree variant at one point

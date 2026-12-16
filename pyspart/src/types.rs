@@ -12,41 +12,22 @@ impl Clone for PyData {
     }
 }
 
-impl PartialEq for PyData {
-    fn eq(&self, other: &Self) -> bool {
-        Python::attach(
-            |py| match self.0.bind(py).rich_compare(&other.0, CompareOp::Eq) {
-                Ok(result) => result.is_truthy().unwrap_or(false),
-                Err(_) => false,
-            },
-        )
+/// Compares two Python objects with identity short-circuiting so non-reflexive objects
+/// (such as `float("nan")` or NumPy arrays) still compare equal to themselves, matching Python
+/// container semantics.
+pub(crate) fn py_obj_eq(a: &Py<PyAny>, b: &Py<PyAny>) -> bool {
+    if a.is(b) {
+        return true;
     }
+    Python::attach(|py| match a.bind(py).rich_compare(b, CompareOp::Eq) {
+        Ok(result) => result.is_truthy().unwrap_or(false),
+        Err(_) => false,
+    })
 }
 
-impl Eq for PyData {}
-
-impl PartialOrd for PyData {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Python::attach(|py| {
-            let self_obj = self.0.bind(py);
-            let other_obj = other.0.bind(py);
-            if let Ok(result) = self_obj.rich_compare(other_obj, CompareOp::Lt) {
-                if result.is_truthy().unwrap_or(false) {
-                    return Some(std::cmp::Ordering::Less);
-                }
-            }
-            if let Ok(result) = self_obj.rich_compare(other_obj, CompareOp::Gt) {
-                if result.is_truthy().unwrap_or(false) {
-                    return Some(std::cmp::Ordering::Greater);
-                }
-            }
-            if let Ok(result) = self_obj.rich_compare(other_obj, CompareOp::Eq) {
-                if result.is_truthy().unwrap_or(false) {
-                    return Some(std::cmp::Ordering::Equal);
-                }
-            }
-            None
-        })
+impl PartialEq for PyData {
+    fn eq(&self, other: &Self) -> bool {
+        py_obj_eq(&self.0, &other.0)
     }
 }
 
