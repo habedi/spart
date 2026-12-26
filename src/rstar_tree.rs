@@ -808,28 +808,37 @@ impl<T: std::fmt::Debug + Clone> RStarTree<Point2D<T>> {
         // search can stop as soon as the nearest pending entry is farther than the worst result kept.
         let mut pending: BinaryHeap<KnnCandidate<RStarTreeEntry<Point2D<T>>>> = BinaryHeap::new();
         for entry in &self.root.entries {
-            pending.push(KnnCandidate {
-                dist: entry.mbr().min_distance_sq(query),
-                entry,
-            });
+            match entry {
+                RStarTreeEntry::Leaf { object, .. } => {
+                    results.offer(M::distance_sq(query, object), object);
+                }
+                RStarTreeEntry::Node { mbr, .. } => {
+                    let dist = mbr.min_distance_sq(query);
+                    if dist <= results.worst() || dist.is_nan() {
+                        pending.push(KnnCandidate { dist, entry });
+                    }
+                }
+            }
         }
 
         while let Some(KnnCandidate { dist, entry }) = pending.pop() {
             if dist > results.worst() {
                 break;
             }
-            match entry {
-                RStarTreeEntry::Leaf { object, .. } => {
-                    results.offer(M::distance_sq(query, object), object);
-                }
-                RStarTreeEntry::Node { child, .. } => {
-                    for child_entry in &child.entries {
-                        let child_dist = child_entry.mbr().min_distance_sq(query);
-                        if child_dist <= results.worst() {
-                            pending.push(KnnCandidate {
-                                dist: child_dist,
-                                entry: child_entry,
-                            });
+            if let RStarTreeEntry::Node { child, .. } = entry {
+                for child_entry in &child.entries {
+                    match child_entry {
+                        RStarTreeEntry::Leaf { object, .. } => {
+                            results.offer(M::distance_sq(query, object), object);
+                        }
+                        RStarTreeEntry::Node { mbr, .. } => {
+                            let child_dist = mbr.min_distance_sq(query);
+                            if child_dist <= results.worst() || child_dist.is_nan() {
+                                pending.push(KnnCandidate {
+                                    dist: child_dist,
+                                    entry: child_entry,
+                                });
+                            }
                         }
                     }
                 }
@@ -872,28 +881,37 @@ impl<T: std::fmt::Debug + Clone> RStarTree<Point3D<T>> {
         // search can stop as soon as the nearest pending entry is farther than the worst result kept.
         let mut pending: BinaryHeap<KnnCandidate<RStarTreeEntry<Point3D<T>>>> = BinaryHeap::new();
         for entry in &self.root.entries {
-            pending.push(KnnCandidate {
-                dist: entry.mbr().min_distance_sq(query),
-                entry,
-            });
+            match entry {
+                RStarTreeEntry::Leaf { object, .. } => {
+                    results.offer(M::distance_sq(query, object), object);
+                }
+                RStarTreeEntry::Node { mbr, .. } => {
+                    let dist = mbr.min_distance_sq(query);
+                    if dist <= results.worst() || dist.is_nan() {
+                        pending.push(KnnCandidate { dist, entry });
+                    }
+                }
+            }
         }
 
         while let Some(KnnCandidate { dist, entry }) = pending.pop() {
             if dist > results.worst() {
                 break;
             }
-            match entry {
-                RStarTreeEntry::Leaf { object, .. } => {
-                    results.offer(M::distance_sq(query, object), object);
-                }
-                RStarTreeEntry::Node { child, .. } => {
-                    for child_entry in &child.entries {
-                        let child_dist = child_entry.mbr().min_distance_sq(query);
-                        if child_dist <= results.worst() {
-                            pending.push(KnnCandidate {
-                                dist: child_dist,
-                                entry: child_entry,
-                            });
+            if let RStarTreeEntry::Node { child, .. } = entry {
+                for child_entry in &child.entries {
+                    match child_entry {
+                        RStarTreeEntry::Leaf { object, .. } => {
+                            results.offer(M::distance_sq(query, object), object);
+                        }
+                        RStarTreeEntry::Node { mbr, .. } => {
+                            let child_dist = mbr.min_distance_sq(query);
+                            if child_dist <= results.worst() || child_dist.is_nan() {
+                                pending.push(KnnCandidate {
+                                    dist: child_dist,
+                                    entry: child_entry,
+                                });
+                            }
                         }
                     }
                 }

@@ -101,14 +101,14 @@ pub fn search_node_radius<'a, N, M>(
     M: DistanceMetric<<N::Entry as EntryAccess>::Obj>,
 {
     for entry in node.entries() {
-        if entry.mbr().min_distance_sq(query) > radius_sq {
-            continue;
-        }
         if let Some(obj) = entry.as_leaf_obj() {
             if M::distance_sq(query, obj) <= radius_sq {
                 result.push(obj);
             }
         } else if let Some(child) = entry.child() {
+            if entry.mbr().min_distance_sq(query) > radius_sq {
+                continue;
+            }
             search_node_radius::<N, M>(child, query, radius_sq, result);
         }
     }

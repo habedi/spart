@@ -31,6 +31,7 @@ use crate::geometry::{Cube, DistanceMetric, HasMinDistance, Point3D, span};
 use crate::knn::KnnHeap;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Deserializer, Serialize};
+use std::cmp::Ordering;
 use tracing::info;
 
 /// Deepest level a node will subdivide to.
@@ -536,30 +537,44 @@ impl<T: Clone + PartialEq + std::fmt::Debug> Octree<T> {
         for point in &self.points {
             heap.offer(M::distance_sq(point, target), point);
         }
+        if !self.divided {
+            return;
+        }
 
         // Visit children nearest first. Descending into the closest one tightens `worst` before the
         // others are considered, which is what lets the prune test below reject them. Walking the
         // children in fixed spatial order instead leaves the bound loose while the far children are
         // tested, so almost nothing is pruned and the search degrades into a scan: over 5000 points a
         // single-neighbor query used to compute 4794 distances rather than a handful.
+        let worst = heap.worst();
         let mut ordered: [(f64, Option<&'a Octree<T>>); 8] = [(f64::INFINITY, None); 8];
-        for (slot, child) in ordered.iter_mut().zip(self.children()) {
-            if let Some(child) = child {
-                *slot = (child.min_distance_sq(target), Some(child));
+        let mut count = 0;
+        for child in self.children().into_iter().flatten() {
+            let distance = child.min_distance_sq(target);
+            if distance <= worst || distance.is_nan() {
+                ordered[count] = (distance, Some(child));
+                count += 1;
             }
         }
-        ordered.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for i in 1..count {
+            let key = ordered[i];
+            let mut j = i;
+            while j > 0 && ordered[j - 1].0.total_cmp(&key.0) == Ordering::Greater {
+                ordered[j] = ordered[j - 1];
+                j -= 1;
+            }
+            ordered[j] = key;
+        }
 
-        for (distance, child) in ordered {
-            let Some(child) = child else {
-                continue;
-            };
+        for &(distance, child) in &ordered[..count] {
             if distance > heap.worst() {
                 // Sorted by distance, so every child left is at least this far away, and `worst`
                 // only ever shrinks from here.
                 break;
             }
-            child.knn_search_helper::<M>(target, heap);
+            if let Some(child) = child {
+                child.knn_search_helper::<M>(target, heap);
+            }
         }
     }
 
@@ -609,6 +624,9 @@ impl<T: Clone + PartialEq + std::fmt::Debug> Octree<T> {
             if M::distance_sq(point, center) <= radius_sq {
                 found.push(point);
             }
+        }
+        if !self.divided {
+            return;
         }
         for child in self.children().into_iter().flatten() {
             child.collect_in_radius::<M>(center, radius_sq, found);
@@ -672,6 +690,9 @@ impl<T: Clone + PartialEq + std::fmt::Debug> Octree<T> {
             if query.contains(point) {
                 found.push(point);
             }
+        }
+        if !self.divided {
+            return;
         }
         for child in self.children().into_iter().flatten() {
             child.collect_in_bbox(query, found);

@@ -104,14 +104,21 @@ pub trait DistanceMetric<P> {
 pub struct EuclideanDistance;
 
 impl<T> DistanceMetric<Point2D<T>> for EuclideanDistance {
+    #[inline]
     fn distance_sq(p1: &Point2D<T>, p2: &Point2D<T>) -> f64 {
-        (p1.x - p2.x).powi(2) + (p1.y - p2.y).powi(2)
+        let dx = p1.x - p2.x;
+        let dy = p1.y - p2.y;
+        dx * dx + dy * dy
     }
 }
 
 impl<T> DistanceMetric<Point3D<T>> for EuclideanDistance {
+    #[inline]
     fn distance_sq(p1: &Point3D<T>, p2: &Point3D<T>) -> f64 {
-        (p1.x - p2.x).powi(2) + (p1.y - p2.y).powi(2) + (p1.z - p2.z).powi(2)
+        let dx = p1.x - p2.x;
+        let dy = p1.y - p2.y;
+        let dz = p1.z - p2.z;
+        dx * dx + dy * dy + dz * dz
     }
 }
 
@@ -162,7 +169,9 @@ impl<T> Point2D<T> {
     /// assert_eq!(a.distance_sq(&b), 25.0);
     /// ```
     pub fn distance_sq(&self, other: &Point2D<T>) -> f64 {
-        let dist = (self.x - other.x).powi(2) + (self.y - other.y).powi(2);
+        let dx = self.x - other.x;
+        let dy = self.y - other.y;
+        let dist = dx * dx + dy * dy;
         debug!(
             "Point2D::distance_sq(): self: (x: {}, y: {}), other: (x: {}, y: {}), result: {}",
             self.x, self.y, other.x, other.y, dist
@@ -446,8 +455,10 @@ impl<T> Point3D<T> {
     /// assert_eq!(a.distance_sq(&b), 9.0);
     /// ```
     pub fn distance_sq(&self, other: &Point3D<T>) -> f64 {
-        let dist =
-            (self.x - other.x).powi(2) + (self.y - other.y).powi(2) + (self.z - other.z).powi(2);
+        let dx = self.x - other.x;
+        let dy = self.y - other.y;
+        let dz = self.z - other.z;
+        let dist = dx * dx + dy * dy + dz * dz;
         debug!(
             "Point3D::distance_sq(): self: (x: {}, y: {}, z: {}), other: (x: {}, y: {}, z: {}), result: {}",
             self.x, self.y, self.z, other.x, other.y, other.z, dist
@@ -925,6 +936,7 @@ impl<T> HasMinDistance<Point2D<T>> for Rectangle {
         self.min_distance_sq(point).sqrt()
     }
 
+    #[inline]
     fn min_distance_sq(&self, point: &Point2D<T>) -> f64 {
         let dx = axis_distance(point.x, self.x, self.width);
         let dy = axis_distance(point.y, self.y, self.height);
@@ -952,6 +964,7 @@ impl<T> HasMinDistance<Point3D<T>> for Cube {
         self.min_distance_sq(point).sqrt()
     }
 
+    #[inline]
     fn min_distance_sq(&self, point: &Point3D<T>) -> f64 {
         let dx = axis_distance(point.x, self.x, self.width);
         let dy = axis_distance(point.y, self.y, self.height);
