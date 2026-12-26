@@ -68,6 +68,7 @@ impl<T> KnnHeap<T> {
     }
 
     /// Whether the heap already holds `k` items.
+    #[inline]
     pub(crate) fn is_full(&self) -> bool {
         self.heap.len() >= self.k
     }
@@ -78,6 +79,7 @@ impl<T> KnnHeap<T> {
     /// callers prune nothing until they have `k` non-`NaN` items. `f64::NEG_INFINITY` when `k` is
     /// zero, so callers prune everything: nothing can be nearer than negative infinity, and a
     /// search for zero neighbors must not walk the tree.
+    #[inline]
     pub(crate) fn worst(&self) -> f64 {
         if self.k == 0 {
             return f64::NEG_INFINITY;
@@ -92,6 +94,7 @@ impl<T> KnnHeap<T> {
     }
 
     /// Keeps `item` if it is nearer than the current worst, evicting that worst to make room.
+    #[inline]
     pub(crate) fn offer(&mut self, distance: f64, item: T) {
         if self.k == 0 {
             return;
@@ -103,8 +106,27 @@ impl<T> KnnHeap<T> {
                     return;
                 }
             }
-            self.heap.pop();
+            self.replace_worst(distance, item);
+            return;
         }
+        self.push_candidate(distance, item);
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn replace_worst(&mut self, distance: OrderedFloat<f64>, item: T) {
+        if let Some(mut worst) = self.heap.peek_mut() {
+            self.seq += 1;
+            *worst = Candidate {
+                distance,
+                seq: self.seq,
+                item,
+            };
+        }
+    }
+
+    #[inline(never)]
+    fn push_candidate(&mut self, distance: OrderedFloat<f64>, item: T) {
         self.seq += 1;
         self.heap.push(Candidate {
             distance,
@@ -205,5 +227,25 @@ mod tests {
         heap.offer(9.0, "b");
         assert_eq!(heap.worst(), 9.0);
         assert_eq!(heap.into_sorted_vec(), vec!["a", "b"]);
+    }
+
+    #[test]
+    fn test_repeated_in_place_replacements_keep_order_and_ties() {
+        let mut heap = KnnHeap::new(3);
+        for (d, name) in [
+            (10.0, "a"),
+            (8.0, "b"),
+            (9.0, "c"),
+            (7.0, "d"),
+            (7.0, "e"),
+            (5.0, "f"),
+            (7.0, "g"),
+            (2.0, "h"),
+            (5.0, "i"),
+        ] {
+            heap.offer(d, name);
+        }
+        assert_eq!(heap.worst(), 5.0);
+        assert_eq!(heap.into_sorted_vec(), vec!["h", "f", "i"]);
     }
 }

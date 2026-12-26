@@ -50,9 +50,11 @@ impl<T> KdPoint for crate::geometry::Point2D<T>
 where
     T: std::fmt::Debug + Clone + PartialEq,
 {
+    #[inline]
     fn dims(&self) -> usize {
         2
     }
+    #[inline]
     fn coord(&self, axis: usize) -> Result<f64, SpartError> {
         match axis {
             0 => Ok(self.x),
@@ -69,9 +71,11 @@ impl<T> KdPoint for crate::geometry::Point3D<T>
 where
     T: std::fmt::Debug + Clone + PartialEq,
 {
+    #[inline]
     fn dims(&self) -> usize {
         3
     }
+    #[inline]
     fn coord(&self, axis: usize) -> Result<f64, SpartError> {
         match axis {
             0 => Ok(self.x),
@@ -257,34 +261,34 @@ impl<P: KdPoint> KdTree<P> {
         node: &'a Option<Box<KdNode<P>>>,
         lo: &[f64],
         hi: &[f64],
-        depth: usize,
+        axis: usize,
         found: &mut Vec<&'a P>,
     ) {
         let Some(n) = node else {
             return;
         };
         let axes = lo.len();
-        let inside = (0..axes).all(|axis| {
-            let c = n.point.coord(axis).unwrap_or(f64::NAN);
-            lo[axis] <= c && c <= hi[axis]
+        let inside = (0..axes).all(|a| {
+            let c = n.point.coord(a).unwrap_or(f64::NAN);
+            lo[a] <= c && c <= hi[a]
         });
         if inside {
             found.push(&n.point);
         }
 
-        let axis = depth % axes;
+        let next_axis = if axis + 1 == axes { 0 } else { axis + 1 };
         let node_coord = n.point.coord(axis).unwrap_or(f64::NAN);
         // Left holds coordinates below the node's, right holds those at or above it.
         // If `node_coord` is NaN, finite points may sit in either subtree, so visit both.
         if node_coord.is_nan() {
-            Self::bbox_search_rec(&n.left, lo, hi, depth + 1, found);
-            Self::bbox_search_rec(&n.right, lo, hi, depth + 1, found);
+            Self::bbox_search_rec(&n.left, lo, hi, next_axis, found);
+            Self::bbox_search_rec(&n.right, lo, hi, next_axis, found);
         } else {
             if lo[axis] <= node_coord {
-                Self::bbox_search_rec(&n.left, lo, hi, depth + 1, found);
+                Self::bbox_search_rec(&n.left, lo, hi, next_axis, found);
             }
             if node_coord <= hi[axis] {
-                Self::bbox_search_rec(&n.right, lo, hi, depth + 1, found);
+                Self::bbox_search_rec(&n.right, lo, hi, next_axis, found);
             }
         }
     }
@@ -301,14 +305,14 @@ impl<P: KdPoint> KdTree<P> {
         Self::contains_rec(&self.root, point, 0, k)
     }
 
-    fn contains_rec(node: &Option<Box<KdNode<P>>>, point: &P, depth: usize, k: usize) -> bool {
+    fn contains_rec(node: &Option<Box<KdNode<P>>>, point: &P, axis: usize, k: usize) -> bool {
         match node {
             None => false,
             Some(n) => {
                 if n.point == *point {
                     return true;
                 }
-                let axis = depth % k;
+                let next_axis = if axis + 1 == k { 0 } else { axis + 1 };
                 let p_coord = point
                     .coord(axis)
                     .unwrap_or_else(|_| unreachable!("axis computed from dims, must be valid"));
@@ -317,13 +321,13 @@ impl<P: KdPoint> KdTree<P> {
                     .coord(axis)
                     .unwrap_or_else(|_| unreachable!("axis computed from dims, must be valid"));
                 if p_coord < c_coord {
-                    Self::contains_rec(&n.left, point, depth + 1, k)
+                    Self::contains_rec(&n.left, point, next_axis, k)
                 } else if p_coord > c_coord {
-                    Self::contains_rec(&n.right, point, depth + 1, k)
+                    Self::contains_rec(&n.right, point, next_axis, k)
                 } else {
                     // Equal on this axis, could be in either subtree.
-                    Self::contains_rec(&n.right, point, depth + 1, k)
-                        || Self::contains_rec(&n.left, point, depth + 1, k)
+                    Self::contains_rec(&n.right, point, next_axis, k)
+                        || Self::contains_rec(&n.left, point, next_axis, k)
                 }
             }
         }
@@ -617,7 +621,7 @@ impl<P: KdPoint> KdTree<P> {
     fn knn_search_rec<'a, M: DistanceMetric<P>>(
         node: &'a Option<Box<KdNode<P>>>,
         target: &P,
-        depth: usize,
+        axis: usize,
         k: usize,
         heap: &mut KnnHeap<&'a P>,
     ) {
@@ -626,7 +630,7 @@ impl<P: KdPoint> KdTree<P> {
         };
         heap.offer(M::distance_sq(target, &n.point), &n.point);
 
-        let axis = depth % k;
+        let next_axis = if axis + 1 == k { 0 } else { axis + 1 };
         let target_coord = target.coord(axis).unwrap_or(f64::NAN);
         let node_coord = n.point.coord(axis).unwrap_or(f64::NAN);
         let (near, far) = if target_coord < node_coord {
@@ -635,7 +639,7 @@ impl<P: KdPoint> KdTree<P> {
             (&n.right, &n.left)
         };
 
-        Self::knn_search_rec::<M>(near, target, depth + 1, k, heap);
+        Self::knn_search_rec::<M>(near, target, next_axis, k, heap);
         // The far side can only help if the splitting plane itself is closer than the worst kept
         // distance. `worst` is infinite while the heap has room, so the far side is always visited
         // until k items have been found.
@@ -644,7 +648,7 @@ impl<P: KdPoint> KdTree<P> {
             || plane_distance.is_nan()
             || plane_distance * plane_distance < heap.worst()
         {
-            Self::knn_search_rec::<M>(far, target, depth + 1, k, heap);
+            Self::knn_search_rec::<M>(far, target, next_axis, k, heap);
         }
     }
 
@@ -682,7 +686,7 @@ impl<P: KdPoint> KdTree<P> {
         node: &'a Option<Box<KdNode<P>>>,
         center: &P,
         radius_sq: f64,
-        depth: usize,
+        axis: usize,
         k: usize,
         found: &mut Vec<&'a P>,
     ) {
@@ -691,7 +695,7 @@ impl<P: KdPoint> KdTree<P> {
             if dist_sq <= radius_sq {
                 found.push(&n.point);
             }
-            let axis = depth % k;
+            let next_axis = if axis + 1 == k { 0 } else { axis + 1 };
             let center_coord = center
                 .coord(axis)
                 .unwrap_or_else(|_| unreachable!("axis computed from dims, must be valid"));
@@ -699,14 +703,18 @@ impl<P: KdPoint> KdTree<P> {
                 .point
                 .coord(axis)
                 .unwrap_or_else(|_| unreachable!("axis computed from dims, must be valid"));
+            let diff = center_coord - node_coord;
+            let diff_sq = diff * diff;
             // Prune only when the squared axis difference strictly exceeds `radius_sq`, so pruning
             // matches `EuclideanDistance::distance_sq` rounding and never drops subtrees under a
             // NaN splitting coordinate.
-            if !(center_coord > node_coord && (center_coord - node_coord).powi(2) > radius_sq) {
-                Self::range_search_rec::<M>(&n.left, center, radius_sq, depth + 1, k, found);
+            let visit_left = !(center_coord > node_coord && diff_sq > radius_sq);
+            let visit_right = !(center_coord < node_coord && diff_sq > radius_sq);
+            if visit_left {
+                Self::range_search_rec::<M>(&n.left, center, radius_sq, next_axis, k, found);
             }
-            if !(center_coord < node_coord && (node_coord - center_coord).powi(2) > radius_sq) {
-                Self::range_search_rec::<M>(&n.right, center, radius_sq, depth + 1, k, found);
+            if visit_right {
+                Self::range_search_rec::<M>(&n.right, center, radius_sq, next_axis, k, found);
             }
         }
     }

@@ -168,7 +168,6 @@ impl<T> Point2D<T> {
     /// let b: Point2D<()> = Point2D::new(3.0, 4.0, None);
     /// assert_eq!(a.distance_sq(&b), 25.0);
     /// ```
-    #[inline]
     pub fn distance_sq(&self, other: &Point2D<T>) -> f64 {
         let dx = self.x - other.x;
         let dy = self.y - other.y;
@@ -455,7 +454,6 @@ impl<T> Point3D<T> {
     /// let b: Point3D<()> = Point3D::new(1.0, 2.0, 2.0, None);
     /// assert_eq!(a.distance_sq(&b), 9.0);
     /// ```
-    #[inline]
     pub fn distance_sq(&self, other: &Point3D<T>) -> f64 {
         let dx = self.x - other.x;
         let dy = self.y - other.y;
@@ -938,6 +936,7 @@ impl<T> HasMinDistance<Point2D<T>> for Rectangle {
         self.min_distance_sq(point).sqrt()
     }
 
+    #[inline]
     fn min_distance_sq(&self, point: &Point2D<T>) -> f64 {
         let dx = axis_distance(point.x, self.x, self.width);
         let dy = axis_distance(point.y, self.y, self.height);
@@ -965,6 +964,7 @@ impl<T> HasMinDistance<Point3D<T>> for Cube {
         self.min_distance_sq(point).sqrt()
     }
 
+    #[inline]
     fn min_distance_sq(&self, point: &Point3D<T>) -> f64 {
         let dx = axis_distance(point.x, self.x, self.width);
         let dy = axis_distance(point.y, self.y, self.height);
